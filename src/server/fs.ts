@@ -8,6 +8,18 @@ export function jsonSafe<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
+export function stripJsonComments(raw: string): string {
+  return raw.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (match) => (match.startsWith('"') ? match : ""))
+}
+
+export function parseJsonc<T = Record<string, any>>(raw: string): T {
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return JSON.parse(stripJsonComments(raw)) as T
+  }
+}
+
 export function expandHome(value: string): string {
   const trimmed = value.trim()
   if (trimmed === "~") return homedir()

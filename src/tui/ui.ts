@@ -1,18 +1,61 @@
+import { tr, type UiLanguagePref } from "./i18n.js"
+
 export type TabID = "sessions" | "mcp" | "skills" | "files" | "git" | "runtime"
+
+export type SidebarWidthPref = "auto" | number
+export type AttachButtonMode = "inside" | "footer" | "hidden"
 
 export interface UiState {
   tab: TabID
+  /** "auto" detecta idioma del sistema; "en" o "es" fuerza idioma de la interfaz. */
+  language?: UiLanguagePref
+  /** "auto" o ancho fijo en columnas (36..90). */
+  sidebarWidth?: SidebarWidthPref
+  /** Dónde mostrar el botón [+] adjuntar archivos. */
+  attachButton?: AttachButtonMode
+  /** Mostrar la barra HUD superior encima del chat. */
+  showContextBar?: boolean
+  /** Mostrar el coste en $ en la barra HUD. */
+  showCost?: boolean
+  /** Mostrar el % de acierto del prompt cache en la barra HUD. */
+  showCache?: boolean
+  /** Mostrar la alerta ⚠ >150k tokens en la barra HUD. */
+  showTokenWarning?: boolean
+  /** Mostrar archivos ocultos por defecto en el popup [+]. */
+  showHiddenFiles?: boolean
+  /** Mostrar siempre la pista de atajos al pie de la sidebar. */
+  showKeyboardHints?: boolean
+  /** Pestaña inicial al abrir ("last" recuerda la última usada). */
+  defaultTab?: "last" | TabID
+  /** Resultados por búsqueda en el Hub online (15, 25 o 40). */
+  hubLimit?: number
+}
+
+export const DEFAULT_UI_STATE: Required<UiState> = {
+  tab: "sessions",
+  language: "auto",
+  sidebarWidth: "auto",
+  attachButton: "inside",
+  showContextBar: true,
+  showCost: true,
+  showCache: true,
+  showTokenWarning: true,
+  showHiddenFiles: false,
+  showKeyboardHints: false,
+  defaultTab: "last",
+  hubLimit: 25,
 }
 
 export const UI_STORE_KEY = "extender.ui"
 
 export interface TabMeta {
   id: TabID
-  /** Etiqueta compacta para que todas las pestañas quepan siempre en 1 sola fila de la sidebar. */
+  /** Etiqueta compacta e internacional para caber siempre en 1 sola fila. */
   short: string
-  /** Nombre completo para paleta de comandos y subtítulos. */
-  label: string
-  placeholder: string
+  labelEn: string
+  labelEs: string
+  placeholderEn: string
+  placeholderEs: string
 }
 
 export interface SidebarNav {
@@ -25,13 +68,77 @@ export interface SidebarNav {
 }
 
 export const UI_TABS: TabMeta[] = [
-  { id: "sessions", short: "Ses", label: "Sesiones", placeholder: "Buscar sesiones o proyectos…" },
-  { id: "mcp", short: "MCP", label: "MCP", placeholder: "Buscar MCP (Intro = internet)…" },
-  { id: "skills", short: "Skills", label: "Skills", placeholder: "Buscar skill (Intro = internet)…" },
-  { id: "files", short: "Files", label: "Archivos", placeholder: "Filtrar archivos…" },
-  { id: "git", short: "Git", label: "Git y Diffs", placeholder: "Filtrar cambios git…" },
-  { id: "runtime", short: "Run", label: "Shells y Agentes", placeholder: "Filtrar procesos…" },
+  {
+    id: "sessions",
+    short: "Ses",
+    labelEn: "Sessions",
+    labelEs: "Sesiones",
+    placeholderEn: "Search sessions or projects…",
+    placeholderEs: "Buscar sesiones o proyectos…",
+  },
+  {
+    id: "mcp",
+    short: "MCP",
+    labelEn: "MCP",
+    labelEs: "MCP",
+    placeholderEn: "Search MCP (Enter = web)…",
+    placeholderEs: "Buscar MCP (Intro = internet)…",
+  },
+  {
+    id: "skills",
+    short: "Skills",
+    labelEn: "Skills",
+    labelEs: "Skills",
+    placeholderEn: "Search skills (Enter = web)…",
+    placeholderEs: "Buscar skill (Intro = internet)…",
+  },
+  {
+    id: "files",
+    short: "Files",
+    labelEn: "Files",
+    labelEs: "Archivos",
+    placeholderEn: "Filter files…",
+    placeholderEs: "Filtrar archivos…",
+  },
+  {
+    id: "git",
+    short: "Git",
+    labelEn: "Git & Diffs",
+    labelEs: "Git y Diffs",
+    placeholderEn: "Filter git changes…",
+    placeholderEs: "Filtrar cambios git…",
+  },
+  {
+    id: "runtime",
+    short: "Run",
+    labelEn: "Shells & Agents",
+    labelEs: "Shells y Agentes",
+    placeholderEn: "Filter processes…",
+    placeholderEs: "Filtrar procesos…",
+  },
 ]
+
+export function tabLabel(tab: TabMeta, lang?: UiLanguagePref): string {
+  return tr(lang, tab.labelEn, tab.labelEs)
+}
+
+export function tabPlaceholder(tab: TabMeta, lang?: UiLanguagePref): string {
+  return tr(lang, tab.placeholderEn, tab.placeholderEs)
+}
+
+/** Calcula el ancho efectivo de la sidebar en columnas según el tamaño de terminal y la preferencia. */
+export function resolveSidebarWidth(termCols: number, pref: SidebarWidthPref | undefined, fallbackOption?: unknown): number {
+  const maxSafe = Math.max(38, Math.floor(termCols * 0.55))
+  const effective = pref !== undefined ? pref : typeof fallbackOption === "number" ? fallbackOption : "auto"
+  if (typeof effective === "number" && Number.isFinite(effective)) {
+    return Math.min(maxSafe, Math.max(36, Math.round(effective)))
+  }
+  if (termCols >= 165) return 60
+  if (termCols >= 145) return 56
+  if (termCols >= 125) return 52
+  if (termCols >= 108) return 46
+  return 42
+}
 
 /** Extrae tokens semánticos del tema activo de OpenCode con fallbacks seguros. */
 export function palette(theme: any) {

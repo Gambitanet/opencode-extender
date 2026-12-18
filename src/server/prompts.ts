@@ -7,149 +7,150 @@ const PROMPTS_FILE = () => join(configDir(), "extender-prompts.json")
 const LEGACY_PROMPTS_FILE = () => join(configDir(), "tui-plus-prompts.json")
 const ONLINE_CACHE_TTL_MS = 30 * 60_000
 
+/** Built-in prompt templates written in English for optimal LLM quality and token efficiency. */
 export const DEFAULT_PROMPTS: PromptTemplate[] = [
   {
     id: "p-review-git",
-    title: "Revisar cambios Git (PR review)",
+    title: "Review Git changes (PR review)",
     category: "Git",
     content:
-      "Revisa los cambios actuales del repositorio (git status y git diff). Señala bugs reales, regresiones, casos borde, riesgos de seguridad y mejoras de claridad, ordenados por prioridad, y propone parches concretos.",
+      "Review the current repository changes (`git status` and `git diff`). Identify real bugs, regressions, edge cases, security risks, and clarity improvements ordered by severity, and propose concrete patches.",
     updatedAt: 1,
   },
   {
     id: "p-commit-msg",
-    title: "Generar commit convencional limpio",
+    title: "Write Conventional Commit message",
     category: "Git",
     content:
-      "Analiza los cambios staged y unstaged del repositorio y redacta un mensaje de commit en formato Conventional Commits claro y preciso (título ≤72 caracteres + viñetas breves con el porqué del cambio).",
+      "Inspect the staged and unstaged changes in the repository and draft a concise Conventional Commits message (subject <=72 chars plus brief bullet points explaining why the change was made).",
     updatedAt: 2,
   },
   {
     id: "p-write-tests",
-    title: "Escribir tests completos y ejecutarlos",
-    category: "Calidad",
+    title: "Write comprehensive tests and run them",
+    category: "Quality",
     content:
-      "Escribe tests unitarios y de integración para los últimos cambios, cubriendo caminos felices, entradas inválidas, errores y casos borde. Ejecútalos y asegúrate de que todos pasan sin flakiness.",
+      "Write unit and integration tests for the latest changes covering happy paths, invalid inputs, error handling, and boundary conditions. Run the test suite and ensure all tests pass reliably.",
     updatedAt: 3,
   },
   {
     id: "p-debug-root",
-    title: "Diagnosticar causa raíz con evidencia",
+    title: "Root-cause debugging with evidence",
     category: "Debug",
     content:
-      "Investiga el problema actual buscando la causa raíz real con evidencia directa en logs, trazas y código fuente antes de modificar nada. Explica exactamente por qué ocurre y aplica la corrección mínima y limpia.",
+      "Investigate the current issue to find the actual root cause using direct evidence from logs, stack traces, and source code before making edits. Explain why it happens and apply the minimal clean fix.",
     updatedAt: 4,
   },
   {
     id: "p-refactor-clean",
-    title: "Refactorizar sin romper comportamiento",
-    category: "Código",
+    title: "Refactor safely without behavior changes",
+    category: "Code",
     content:
-      "Refactoriza el código reciente para eliminar duplicación, simplificar flujos complejos y mejorar legibilidad manteniendo intacto el comportamiento externo. Verifica compilación, tipos y tests al terminar.",
+      "Refactor the recent code to remove duplication, simplify control flow, and improve readability while keeping external behavior identical. Run typechecks, linting, and tests afterwards.",
     updatedAt: 5,
   },
   {
     id: "p-explain-arch",
-    title: "Explicar arquitectura del proyecto",
+    title: "Explain project architecture",
     category: "Docs",
     content:
-      "Explícame de forma concisa la arquitectura actual de este proyecto: módulos principales, flujo de datos, dependencias críticas y puntos de entrada clave con rutas exactas de archivos.",
+      "Give a concise architectural overview of this codebase: core modules, data flow, key dependencies, and primary entry points with exact file paths.",
     updatedAt: 6,
   },
   {
     id: "p-security-audit",
-    title: "Auditoría rápida de seguridad (OWASP)",
-    category: "Seguridad",
+    title: "Quick security audit (OWASP)",
+    category: "Security",
     content:
-      "Audita los archivos modificados o el módulo indicado buscando vulnerabilidades reales (inyecciones, SSRF, path traversal, auth/autorización rota, secretos expuestos, XSS, race conditions). Descarta falsos positivos y propone mitigaciones concretas.",
+      "Audit the modified files or target module for real security vulnerabilities (injection, SSRF, path traversal, broken auth/authz, leaked secrets, XSS, race conditions). Filter out false positives and propose concrete remediations.",
     updatedAt: 7,
   },
   {
     id: "p-perf-profile",
-    title: "Detectar cuellos de botella y optimizar",
-    category: "Rendimiento",
+    title: "Find bottlenecks and optimize performance",
+    category: "Performance",
     content:
-      "Analiza el código objetivo en busca de cuellos de botella reales (N+1, bloqueos síncronos, asignaciones excesivas, re-renders innecesarios, E/S redundante). Propón optimizaciones medibles y compara impacto vs complejidad.",
+      "Analyze the target code for measurable bottlenecks (N+1 queries, blocking I/O, excessive allocations, unnecessary re-renders, redundant network/disk calls). Propose prioritized optimizations with impact vs complexity tradeoffs.",
     updatedAt: 8,
   },
   {
     id: "p-sql-optimize",
-    title: "Optimizar consulta SQL e índices",
-    category: "Datos",
+    title: "Optimize SQL query and indexes",
+    category: "Data",
     content:
-      "Revisa las consultas SQL y el esquema implicado: identifica scans completos, joins ineficientes o falta de índices compuestos, y sugiere la consulta optimizada junto con la migración de índices recomendada.",
+      "Review the SQL queries and schema involved: identify full table scans, inefficient joins, or missing composite indexes, and provide the optimized query along with the recommended index migration.",
     updatedAt: 9,
   },
   {
     id: "p-api-contract",
-    title: "Diseñar contrato API (REST / RPC)",
+    title: "Design clean API contract (REST / RPC)",
     category: "Backend",
     content:
-      "Diseña un contrato de API limpio y consistente para la funcionalidad actual: endpoints/métodos, esquemas de entrada y salida tipados, códigos de error, paginación, idempotencia y validación.",
+      "Design a consistent, well-typed API contract for this feature: endpoints/methods, input and output schemas, error codes, pagination, idempotency, and input validation rules.",
     updatedAt: 10,
   },
   {
     id: "p-ui-polish",
-    title: "Pulir interfaz, estados y accesibilidad",
+    title: "Polish UI, states, and accessibility",
     category: "Frontend",
     content:
-      "Revisa la pantalla o componente actual para mejorar jerarquía visual, espaciado, estados vacíos/carga/error, navegación por teclado y accesibilidad sin añadir ruido visual ni romper el diseño existente.",
+      "Review the current screen or component to improve visual hierarchy, spacing, empty/loading/error states, keyboard navigation, and accessibility without adding clutter or breaking the existing style.",
     updatedAt: 11,
   },
   {
     id: "p-plan-feature",
-    title: "Planificar feature paso a paso",
-    category: "Arquitectura",
+    title: "Create step-by-step feature plan",
+    category: "Architecture",
     content:
-      "Antes de escribir código, elabora un plan técnico conciso para implementar la nueva funcionalidad: requisitos, archivos a tocar, riesgos, decisiones de diseño y plan de verificación paso a paso.",
+      "Before editing code, produce a concise engineering plan for this feature: requirements, exact files to modify, design tradeoffs, edge cases, and a step-by-step verification checklist.",
     updatedAt: 12,
   },
   {
     id: "p-fix-types",
-    title: "Corregir errores de tipos y linter",
-    category: "Calidad",
+    title: "Fix all type and linter errors",
+    category: "Quality",
     content:
-      "Ejecuta el comprobador de tipos y linter del proyecto, agrupa los errores por causa raíz y corrígelos de forma estricta (evitando `any` o supresiones innecesarias) hasta dejar la verificación limpia.",
+      "Run the project's typechecker and linter, group diagnostics by root cause, and fix them cleanly (avoiding `any` or unsafe suppressions) until all checks pass with zero errors.",
     updatedAt: 13,
   },
   {
     id: "p-readme-docs",
-    title: "Redactar o actualizar README y docs",
+    title: "Update README and developer docs",
     category: "Docs",
     content:
-      "Actualiza la documentación (README / guía de desarrollo) para reflejar con exactitud el estado real del código: instalación, comandos, configuración, arquitectura y ejemplos reproducibles.",
+      "Update the project documentation (README and developer guide) to accurately match the current codebase: installation, commands, configuration options, architecture, and reproducible examples.",
     updatedAt: 14,
   },
   {
     id: "p-docker-ci",
-    title: "Revisar Dockerfile y CI/CD",
+    title: "Review Dockerfile and CI/CD pipeline",
     category: "DevOps",
     content:
-      "Revisa los archivos de Docker y pipelines CI/CD buscando capas ineficientes, caché mal aprovechada, permisos excesivos (root), secretos mal gestionados o pasos lentos, y propone mejoras listas para aplicar.",
+      "Review Dockerfiles and CI/CD workflows for inefficient layers, poor build caching, unnecessary root privileges, unsafe secret handling, or slow steps, and propose ready-to-apply improvements.",
     updatedAt: 15,
   },
   {
     id: "p-migrate-deps",
-    title: "Plan de migración segura de librería",
-    category: "Arquitectura",
+    title: "Safe library upgrade / migration plan",
+    category: "Architecture",
     content:
-      "Evalúa los breaking changes necesarios para actualizar o migrar la dependencia indicada en este código: lista todos los usos afectados con ruta/línea y aplica la migración de forma incremental y verificable.",
+      "Assess the breaking changes required to upgrade or migrate the specified dependency across this codebase: list every affected call site with file path and line, then apply the migration incrementally and verify.",
     updatedAt: 16,
   },
   {
     id: "p-bug-repro",
-    title: "Crear test de reproducción antes del fix",
+    title: "Write failing repro test before fixing bug",
     category: "Debug",
     content:
-      "Primero escribe un test mínimo que reproduzca el bug reportado y comprueba que falla por la razón esperada. Después aplica el arreglo mínimo y verifica que el test pasa junto con el resto de la suite.",
+      "First write a minimal automated test that reproduces the reported bug and confirm it fails for the expected reason. Then implement the minimal fix and verify the new test and full suite pass.",
     updatedAt: 17,
   },
   {
     id: "p-summarize-diff",
-    title: "Resumir trabajo para release notes",
+    title: "Generate GitHub release notes from commits",
     category: "Git",
     content:
-      "Inspecciona los commits recientes desde el último tag (o los últimos cambios) y genera unas release notes claras divididas en Novedades, Mejoras y Correcciones, listas para publicar en GitHub.",
+      "Inspect commits since the last tag (or recent changes) and draft crisp GitHub release notes grouped into New Features, Improvements, and Bug Fixes.",
     updatedAt: 18,
   },
 ]
@@ -191,11 +192,18 @@ export async function listPrompts(): Promise<{ prompts: PromptTemplate[] }> {
 
 export async function mergeDefaultPrompts(): Promise<{ added: number; prompts: PromptTemplate[] }> {
   const current = await readPromptsFile()
-  const existingIds = new Set(current.map((p) => p.id))
+  const byId = new Map(current.map((p, idx) => [p.id, idx]))
   const existingTitles = new Set(current.map((p) => p.title.toLowerCase()))
   let added = 0
   for (const tpl of DEFAULT_PROMPTS) {
-    if (existingIds.has(tpl.id) || existingTitles.has(tpl.title.toLowerCase())) continue
+    const existingIdx = byId.get(tpl.id)
+    if (existingIdx !== undefined) {
+      // Refresh built-in template text to latest English version
+      current[existingIdx] = { ...tpl, updatedAt: Date.now() }
+      added++
+      continue
+    }
+    if (existingTitles.has(tpl.title.toLowerCase())) continue
     current.push({ ...tpl, updatedAt: Date.now() })
     added++
   }
@@ -211,8 +219,8 @@ export async function savePrompt(input: {
 }): Promise<{ prompt: PromptTemplate; prompts: PromptTemplate[] }> {
   const title = input.title.trim()
   const content = input.content.trim()
-  if (!title) throw new Error("El título no puede estar vacío")
-  if (!content) throw new Error("El contenido del prompt no puede estar vacío")
+  if (!title) throw new Error("Title cannot be empty")
+  if (!content) throw new Error("Prompt content cannot be empty")
 
   const prompts = await readPromptsFile()
   const now = Date.now()
@@ -245,7 +253,7 @@ export async function removePrompt(id: string): Promise<{ prompts: PromptTemplat
 }
 
 // ============================================================================
-// BÚSQUEDA ONLINE DE PROMPTS (awesome-chatgpt-prompts + catálogo de ingeniería)
+// ONLINE PROMPT SEARCH (awesome-chatgpt-prompts)
 // ============================================================================
 
 let onlinePromptsCache: { expires: number; items: OnlinePromptItem[] } | null = null

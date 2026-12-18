@@ -104,15 +104,17 @@ Abre OpenCode o ejecuta `/reload` en una sesión activa.
 
 ---
 
-## Navegación completa por teclado
+## Navegación completa por teclado y configuración en vivo
 
 | Atajo / Slash | Acción |
 | --- | --- |
+| `Alt+E` / `/extender-settings` | **⚙ Configuración de Extender** (ancho del panel lateral, idioma EN/ES/Auto, posición `[+]`, barra HUD, coste/caché, archivos ocultos, límite Hub online) |
+| `Alt+W` / `Alt+N` | Ensanchar (`+4 cols`) / Estrechar (`-4 cols`) el panel lateral en tiempo real |
 | `Alt+1` .. `Alt+6` | Cambiar pestaña sidebar (`Ses`, `MCP`, `Skills`, `Files`, `Git`, `Run`) y enfocar teclado |
 | `Alt+S` | Entrar en modo teclado de la sidebar (`↑↓`/`jk` mover · `↵` abrir · `←→`/`hl` pestaña · `Backspace` plegar/subir · `/` buscar · `o` buscar online · `Esc` volver al chat) |
-| `Alt+/` | Enfocar el buscador de la sidebar (pulsar `Intro` en `Skills` o `MCP` busca directamente en internet) |
+| `Alt+F` | Enfocar el buscador de la sidebar (pulsar `Intro` en `Skills` o `MCP` busca directamente en internet) |
 | `Alt+A` / `/attach` | Abrir el popup **Navegador de Archivos (`[+]`)** (`↑↓` mover · `↵` entrar/marcar · `Tab` filtro/mensaje · `Ctrl+U` subir · `Ctrl+H` ocultos · `Ctrl+S` enviar) |
-| `Alt+P` / `/prompts` | Abrir **Prompts rápidos** (`↑↓` · `↵` enviar · `Ctrl+G` crear con IA · `Ctrl+O` buscar online · `Ctrl+E` editar · `Ctrl+D` borrar) |
+| `Alt+P` / `/prompts` | Abrir **Prompts rápidos** (18 plantillas en inglés · `↑↓` · `↵` enviar · `Ctrl+G` crear con IA · `Ctrl+O` buscar online · `Ctrl+E` editar · `Ctrl+D` borrar) |
 | `Alt+C` / `/compact-plus` | Abrir **Compactar+** y configurar el modo Auto |
 | `/hub-skills [consulta]` | Buscar e instalar Skills en 5 fuentes online |
 | `/hub-mcp [consulta]` | Buscar e instalar servidores MCP en 5 fuentes online |

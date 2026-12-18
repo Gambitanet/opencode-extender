@@ -1,10 +1,12 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { BoxRenderable, MouseButton, TextRenderable, type Renderable } from "@opentui/core"
-import { Show, createSignal, onCleanup, onMount } from "solid-js"
+import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import type { Store } from "solid-js/store"
 import type { ExtenderClient } from "../rpc.js"
 import { ActionButton } from "./components.js"
 import { openFilePicker } from "./file-picker.js"
-import { palette } from "./ui.js"
+import { tr } from "./i18n.js"
+import { palette, type UiState } from "./ui.js"
 import { currentSessionID, deferAction, sessionRoot } from "./util.js"
 
 const INLINE_BTN_ID = "extender-inline-attach-btn"
@@ -22,13 +24,15 @@ function findTextarea(root: any, depth = 0): any {
 }
 
 /**
- * Monta el botón [+] directamente DENTRO del recuadro donde se introduce el texto del chat
- * (esquina superior derecha del contenedor del textarea) para abrir el popup Navegador de Archivos.
- * Si por algún layout futuro no se localiza el textarea, cae al botón fallback en prompt.footer.
+ * Monta el botón [+] según la preferencia `prefs.attachButton`:
+ * - "inside" (defecto): directamente DENTRO del recuadro donde se introduce texto.
+ * - "footer": en la barra inferior `prompt.footer`.
+ * - "hidden": oculto (solo Alt+A / barra HUD).
  */
 export function PromptAttachButton(props: {
   context: Plugin.Context
   rpc: ExtenderClient
+  prefs: Store<UiState>
   sessionID?: string
 }) {
   const ctx = props.context
@@ -40,16 +44,23 @@ export function PromptAttachButton(props: {
   let patchedTextarea: any
   let prevMarginRight: any
 
+  const mode = () => props.prefs.attachButton ?? "inside"
+
   const openPicker = () => {
     const sid = props.sessionID || currentSessionID(ctx)
     if (!sid) {
-      ctx.ui.toast.show({ message: "Abre o inicia una sesión para adjuntar archivos", variant: "warning" })
+      ctx.ui.toast.show({
+        message: tr(props.prefs.language, "Open a session to attach files", "Abre o inicia una sesión para adjuntar archivos"),
+        variant: "warning",
+      })
       return
     }
     openFilePicker(ctx, props.rpc, {
       sessionID: sid,
       initialDir: sessionRoot(ctx, sid) || "~",
       mode: "attach",
+      initialShowHidden: Boolean(props.prefs.showHiddenFiles),
+      language: props.prefs.language,
     })
   }
 
@@ -58,7 +69,7 @@ export function PromptAttachButton(props: {
       try {
         mountedParent.remove(mountedBtn)
       } catch {
-        // el nodo padre pudo haberse destruido antes
+        // el nodo padre pudo destruirse antes
       }
     }
     if (patchedTextarea) {
@@ -75,7 +86,7 @@ export function PromptAttachButton(props: {
   }
 
   const attachInline = () => {
-    if (!anchorEl) return
+    if (!anchorEl || mode() !== "inside") return
     let cur: any = anchorEl
     let textarea: any
     for (let i = 0; i < 4 && cur; i++) {
@@ -87,7 +98,6 @@ export function PromptAttachButton(props: {
     const inputBox = textarea?.parent
     if (!textarea || !inputBox || typeof inputBox.add !== "function") return
 
-    // Evitar duplicados tras recargas rápidas
     const existing = (typeof inputBox.getChildren === "function" ? inputBox.getChildren() : []).find(
       (child: any) => child?.id === INLINE_BTN_ID,
     )
@@ -140,7 +150,7 @@ export function PromptAttachButton(props: {
     try {
       textarea.marginRight = 6
     } catch {
-      // ignorar si el textarea no admite marginRight
+      // ignorar
     }
     inputBox.add(btn)
 
@@ -151,11 +161,10 @@ export function PromptAttachButton(props: {
   }
 
   onMount(() => {
-    // Esperar un microtick/frame para asegurar que el árbol del prompt está montado
     const t1 = setTimeout(() => {
-      attachInline()
-      if (!mountedBtn) {
-        setTimeout(attachInline, 180)
+      if (mode() === "inside") {
+        attachInline()
+        if (!mountedBtn) setTimeout(attachInline, 180)
       }
     }, 30)
     onCleanup(() => {
@@ -164,9 +173,18 @@ export function PromptAttachButton(props: {
     })
   })
 
+  createEffect(() => {
+    const current = mode()
+    if (current === "inside") {
+      if (!mountedBtn && anchorEl) setTimeout(attachInline, 20)
+    } else {
+      detachInline()
+    }
+  })
+
   return (
     <box ref={(el: Renderable) => (anchorEl = el)} flexDirection="row" flexShrink={0}>
-      <Show when={!inlineMounted()}>
+      <Show when={mode() === "footer" || (mode() === "inside" && !inlineMounted())}>
         <box paddingRight={1} flexShrink={0}>
           <ActionButton theme={ctx.theme} label="[+]" variant="accent" compact onPress={openPicker} />
         </box>

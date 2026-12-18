@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { CompactionConfig, CompactionStrategy } from "../rpc.js"
-import { configDir, jsonSafe } from "./fs.js"
+import { configDir, jsonSafe, parseJsonc } from "./fs.js"
 
 export const COMPACTION_STORAGE_KEY = "extender.compaction"
 
@@ -35,40 +35,40 @@ export function normalizeCompaction(raw: unknown): CompactionConfig {
 }
 
 /**
- * Instrucción de sistema para que la compactación sea densa, fiel y lo más barata posible
- * (reduce el contexto a ~5-12% para maximizar el hit-rate del prompt cache en los siguientes turnos).
+ * System prompt for dense, faithful, cost-efficient compaction in English
+ * (compresses context to ~5-12% to maximize prompt cache hits on subsequent turns).
  */
 export function compactionPromptFor(strategy: CompactionStrategy, keepRecentTurns: number): string {
   if (strategy === "micro") {
-    return `[Compactar Plus · Micro-resumen máximo ahorro]
-Comprime la conversación al MÍNIMO absoluto de tokens (objetivo < 600 palabras) usando viñetas telegráficas exactas:
-1. Objetivo y requisitos activos del usuario.
-2. Decisiones cerradas y restricciones confirmadas.
-3. Archivos creados/modificados (rutas exactas y qué cambió).
-4. Errores ya resueltos (evitar repetirlos).
-5. Estado actual exacto y siguiente paso inmediato.
-Prohibido repetir bloques largos de código, logs o salidas de herramientas.`
+    return `[Compact+ · Micro-summary (ultra-low cost)]
+Compress the conversation to the absolute minimum number of tokens (target < 600 words) using crisp telegraphic bullets:
+1. Active user goal and requirements.
+2. Confirmed decisions and constraints.
+3. Files created/modified (exact paths and what changed).
+4. Errors already resolved (do not repeat failed attempts).
+5. Current exact state and immediate next step.
+Do NOT repeat long code blocks, logs, or raw tool outputs.`
   }
 
   if (strategy === "prune") {
-    return `[Compactar Plus · Poda de salidas pesadas]
-Conserva la continuidad detallada de la conversación, decisiones técnicas y contexto del usuario, pero elimina por completo volcados largos de archivos, logs, listados extensos y salidas repetidas de herramientas que ya fueron procesadas. Mantén todas las rutas de archivo, símbolos, comandos exactos que funcionaron y pendientes abiertos.`
+    return `[Compact+ · Prune heavy outputs]
+Preserve detailed conversational continuity, technical decisions, and user context, but completely drop large file dumps, raw logs, verbose directory listings, and repeated tool outputs already processed. Keep all exact file paths, symbols, commands that worked, and open action items.`
   }
 
   if (strategy === "balanced") {
-    return `[Compactar Plus · Equilibrado]
-Resume el historial antiguo de forma estructurada (Objetivo, Decisiones, Archivos con rutas exactas, Estado verificado y Pendientes) y conserva con alto nivel de detalle el contexto, resultados y decisiones de los últimos ${keepRecentTurns} turnos para continuar sin fricción. No copies logs ni archivos enteros.`
+    return `[Compact+ · Balanced]
+Summarize older history in structured sections (Objective, Decisions, Exact File Paths, Verified State, Pending) and retain high-detail context, results, and decisions from the last ${keepRecentTurns} turns to continue seamlessly. Do not copy raw logs or entire files.`
   }
 
-  // "economy" (recomendado por defecto)
-  return `[Compactar Plus · Ahorro máximo (recomendado)]
-Genera un resumen estructurado y ultra-denso (~5-10% del contexto original) optimizado para retomar el trabajo sin re-leer archivos innecesariamente y maximizar el prompt cache en los turnos siguientes:
-- **Objetivo**: qué pide el usuario y criterios de aceptación.
-- **Decisiones y preferencias**: elecciones explícitas del usuario.
-- **Estado del código**: rutas exactas de archivos leídos/editados y cambios aplicados.
-- **Verificaciones y errores**: comandos ejecutados, qué pasó y fallos descartados.
-- **Pendiente inmediato**: próximo paso exacto.
-Omite saludos, explicaciones redundantes, volcados largos de archivos y salidas crudas de herramientas.`
+  // "economy" (default recommended)
+  return `[Compact+ · Maximum savings (recommended)]
+Produce a structured, ultra-dense summary (~5-10% of original context) optimized to resume work without re-reading files unnecessarily and maximize prompt caching on future turns:
+- **Objective**: user goal and acceptance criteria.
+- **Decisions & preferences**: explicit user choices.
+- **Code state**: exact paths of read/edited files and applied changes.
+- **Checks & errors**: commands run, outcomes, and ruled-out failures.
+- **Immediate next step**: exact action to take next.
+Omit greetings, redundant explanations, long code dumps, and raw tool outputs.`
 }
 
 /**
@@ -127,8 +127,7 @@ export function pruneCompactionMessages(messages: Array<Record<string, any>>, ke
 export async function readSmallModelRef(): Promise<{ providerID: string; modelID: string } | undefined> {
   try {
     const raw = await readFile(join(configDir(), "opencode.json"), "utf8")
-    const stripped = raw.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m.startsWith('"') ? m : ""))
-    const cfg = JSON.parse(stripped) as { small_model?: string }
+    const cfg = parseJsonc<{ small_model?: string }>(raw)
     const ref = typeof cfg.small_model === "string" ? cfg.small_model.trim() : ""
     const slash = ref.indexOf("/")
     if (slash <= 0 || slash === ref.length - 1) return undefined

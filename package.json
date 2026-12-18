@@ -38,7 +38,8 @@
     "install.ps1"
   ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tui.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tui.json --noEmit",
+    "test": "bun test"
   },
   "peerDependencies": {
     "@opencode/plugin": ">=2.0.27",

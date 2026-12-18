@@ -2,8 +2,9 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { MouseButton, type InputRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { For, Show, createMemo, createSignal, onMount } from "solid-js"
-import type { BrowseEntry, TuiPlusClient } from "../rpc.js"
+import type { BrowseEntry, ExtenderClient } from "../rpc.js"
 import { ActionButton, Divider } from "./components.js"
+import { tr, type UiLanguagePref } from "./i18n.js"
 import { palette } from "./ui.js"
 import { baseName, errorMessage, fileIcon, formatBytes, isDoubleClick, pathToFileUri } from "./util.js"
 
@@ -15,6 +16,8 @@ export interface FilePickerOptions {
   /** Si se pasa `onPickDir`, el navegador actúa como selector de carpeta (p. ej. para Nuevo Proyecto). */
   mode?: "attach" | "directory"
   onPickDir?: (directory: string) => void
+  initialShowHidden?: boolean
+  language?: UiLanguagePref
 }
 
 /**
@@ -22,8 +25,9 @@ export interface FilePickerOptions {
  * Permite explorar cualquier carpeta del PC, seleccionar 1 o varios archivos (imágenes, PDF,
  * código, audio, binarios, hasta 20 MB cada uno) y enviarlos al modelo activo en el chat.
  */
-export function openFilePicker(ctx: Plugin.Context, rpc: TuiPlusClient, options: FilePickerOptions): void {
+export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options: FilePickerOptions): void {
   const c = palette(ctx.theme)
+  const L = (en: string, es: string) => tr(options.language, en, es)
   const isDirMode = options.mode === "directory"
 
   function FilePickerDialog() {
@@ -32,7 +36,7 @@ export function openFilePicker(ctx: Plugin.Context, rpc: TuiPlusClient, options:
     const [parent, setParent] = createSignal<string | null>(null)
     const [home, setHome] = createSignal("")
     const [entries, setEntries] = createSignal<BrowseEntry[]>([])
-    const [showHidden, setShowHidden] = createSignal(false)
+    const [showHidden, setShowHidden] = createSignal(Boolean(options.initialShowHidden))
     const [filter, setFilter] = createSignal("")
     const [message, setMessage] = createSignal("")
     const [cursor, setCursor] = createSignal(0)
@@ -64,7 +68,7 @@ export function openFilePicker(ctx: Plugin.Context, rpc: TuiPlusClient, options:
     }
 
     onMount(() => {
-      void load(options.initialDir || "~", false)
+      void load(options.initialDir || "~", Boolean(options.initialShowHidden))
     })
 
     const filtered = createMemo(() => {
@@ -261,12 +265,12 @@ export function openFilePicker(ctx: Plugin.Context, rpc: TuiPlusClient, options:
       <box flexDirection="column" width="100%" height={height()} paddingLeft={2} paddingRight={2} paddingTop={1} paddingBottom={1} gap={1}>
         <box flexDirection="row" justifyContent="space-between" alignItems="center" height={1} flexShrink={0} gap={1}>
           <text fg={c.accent} wrapMode="none" truncate flexGrow={1} minWidth={0}>
-            <b>{isDirMode ? "📁 Seleccionar carpeta de proyecto" : "＋ Adjuntar archivo(s) al chat"}</b>
+            <b>{isDirMode ? L("📁 Select project folder", "📁 Seleccionar carpeta de proyecto") : L("[+] Attach file(s) to chat", "[+] Adjuntar archivo(s) al chat")}</b>
             <span style={{ fg: c.muted }}>{` · ${ctx.ui.format.path(dir())}`}</span>
           </text>
           <ActionButton
             theme={ctx.theme}
-            label={showHidden() ? "● Ocultos" : "○ Ocultos"}
+            label={showHidden() ? L("● Hidden", "● Ocultos") : L("○ Hidden", "○ Ocultos")}
             onPress={() => {
               const next = !showHidden()
               setShowHidden(next)

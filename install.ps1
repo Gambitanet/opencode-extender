@@ -107,5 +107,5 @@ if (-not $NoCliConfig) {
 }
 
 Write-Host "[   ok   ] opencode-extender instalado correctamente." -ForegroundColor Green
-Write-Host "  Atajos: Alt+1..6 (sidebar) · Alt+S (teclado) · Alt+A ([+] archivos) · Alt+P (Prompts IA) · Alt+C (Compactar+)"
+Write-Host "  Atajos: Alt+1..6 (sidebar) · Alt+S (teclado) · Alt+E (config) · Alt+W/N (ancho) · Alt+A ([+]) · Alt+P (Prompts IA)"
 Write-Host "Abre OpenCode (o ejecuta /reload) para activarlo."

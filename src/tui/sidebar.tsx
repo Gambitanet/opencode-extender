@@ -3,29 +3,36 @@ import { MouseButton, type InputRenderable, type Renderable } from "@opentui/cor
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { Store } from "solid-js/store"
 import type { ExtenderClient } from "../rpc.js"
+import {
+  getTerminalColumns,
+  openModelPicker,
+  openNativeSettings,
+  refreshLocationMcp,
+  refreshLocationSkills,
+} from "./actions.js"
 import { ActionButton, Divider } from "./components.js"
 import { FilesTab } from "./files.js"
 import { GitTab } from "./git.js"
 import { openOnlineMcpSearch, openOnlineSkillSearch } from "./hub-dialog.js"
+import { tr } from "./i18n.js"
 import { McpTab } from "./mcp.js"
 import { openPlanPopup } from "./plan.js"
 import { RuntimeTab } from "./runtime.js"
 import { SessionsTab } from "./sessions.js"
+import { openExtenderSettings } from "./settings.js"
 import { SkillsTab } from "./skills.js"
-import { UI_TABS, palette, type SidebarNav, type TabID, type UiState } from "./ui.js"
-import { currentSessionID, deferAction, errorMessage, sessionRoot } from "./util.js"
-
-function computeSidebarWidth(termCols: number, configured?: unknown): number {
-  const custom = typeof configured === "number" && Number.isFinite(configured) ? Math.round(configured) : 0
-  if (custom >= 36 && custom <= 90) {
-    return Math.min(custom, Math.max(38, Math.floor(termCols * 0.48)))
-  }
-  if (termCols >= 165) return 60
-  if (termCols >= 145) return 56
-  if (termCols >= 125) return 52
-  if (termCols >= 108) return 46
-  return 42
-}
+import {
+  DEFAULT_UI_STATE,
+  UI_TABS,
+  palette,
+  resolveSidebarWidth,
+  tabLabel,
+  tabPlaceholder,
+  type SidebarNav,
+  type TabID,
+  type UiState,
+} from "./ui.js"
+import { currentSessionID, deferAction, sessionRoot } from "./util.js"
 
 export function Sidebar(props: {
   context: Plugin.Context
@@ -42,6 +49,8 @@ export function Sidebar(props: {
   const c = palette(ctx.theme)
   const prefs = props.prefs
   const updatePrefs = (mutation: (draft: UiState) => void) => props.updatePrefs(mutation).catch(() => undefined)
+  const L = (en: string, es: string) => tr(prefs.language, en, es)
+
   const [query, setQuery] = createSignal("")
   const [navActive, setNavActive] = createSignal(false)
   const [navIndex, setNavIndex] = createSignal(0)
@@ -49,6 +58,10 @@ export function Sidebar(props: {
 
   let rootBox: any
   let searchInput: InputRenderable | undefined
+  let outerHost: any
+  let innerPanel: any
+  let origOuterWidth: any
+  let origInnerWidth: any
   let activateItem: (idx: number) => void = () => undefined
   let goBack: () => void = () => undefined
 
@@ -59,6 +72,34 @@ export function Sidebar(props: {
   const tabMeta = () => UI_TABS.find((tab) => tab.id === activeTab()) ?? UI_TABS[0]
   const activeSessionID = createMemo(() => currentSessionID(ctx) ?? props.sessionID)
   const root = createMemo(() => sessionRoot(ctx, activeSessionID()))
+  const hubLimit = () => prefs.hubLimit ?? DEFAULT_UI_STATE.hubLimit
+
+  const applySidebarWidth = () => {
+    if (!rootBox) return
+    if (!outerHost) {
+      let cur: any = rootBox
+      while (cur?.parent) {
+        const siblings = typeof cur.parent.getChildren === "function" ? cur.parent.getChildren() : []
+        if (siblings.some((s: any) => s?.id === "session-pane") && cur.id !== "session-pane") {
+          outerHost = cur
+          const kids = typeof cur.getChildren === "function" ? cur.getChildren() : []
+          innerPanel = kids[0]
+          origOuterWidth = outerHost.width
+          origInnerWidth = innerPanel?.width
+          break
+        }
+        cur = cur.parent
+      }
+    }
+    if (!outerHost) return
+    const target = resolveSidebarWidth(getTerminalColumns(ctx), prefs.sidebarWidth, ctx.options?.sidebarWidth)
+    try {
+      outerHost.width = target
+      if (innerPanel) innerPanel.width = target
+    } catch {
+      // ignorar si el host no permite cambio de ancho
+    }
+  }
 
   const nav: SidebarNav = {
     active: navActive,
@@ -85,6 +126,12 @@ export function Sidebar(props: {
     setNavIndex(0)
     activateItem = () => undefined
     goBack = () => undefined
+  })
+
+  // Aplicar al instante cualquier cambio de ancho desde Extender Settings o Alt+[ / Alt+]
+  createEffect(() => {
+    void prefs.sidebarWidth
+    applySidebarWidth()
   })
 
   const setTab = (id: TabID) => {
@@ -150,13 +197,10 @@ export function Sidebar(props: {
             props.rpc,
             root(),
             q,
-            () => {
-              if (root()) {
-                ctx.data.location.skill.invalidate({ directory: root() })
-                void ctx.data.location.skill.sync({ directory: root() }).catch(() => undefined)
-              }
-            },
+            () => refreshLocationSkills(ctx, root()),
             true,
+            hubLimit(),
+            prefs.language,
           ),
       )
       return
@@ -174,65 +218,24 @@ export function Sidebar(props: {
             props.rpc,
             root(),
             q,
-            () => {
-              if (root()) {
-                ctx.data.location.mcp.server.invalidate({ directory: root() })
-                void ctx.data.location.mcp.server.sync({ directory: root() }).catch(() => undefined)
-              }
-            },
+            () => refreshLocationMcp(ctx, root()),
             true,
+            hubLimit(),
+            prefs.language,
           ),
       )
       return
     }
-    // En el resto de pestañas, pulsar Intro en el buscador pasa el foco a la lista navegable con teclado
     focusSidebarNav()
   }
 
-  // --- Ampliar dinámicamente el ancho de la sidebar derecha ---
   onMount(() => {
     props.focusControl?.registerFocus(focusSidebarNav)
     props.focusControl?.registerSearch(focusSearch)
 
-    let outerHost: any
-    let innerPanel: any
-    let origOuterWidth: any
-    let origInnerWidth: any
-
-    const applyWidth = () => {
-      if (!rootBox) return
-      if (!outerHost) {
-        let cur: any = rootBox
-        while (cur?.parent) {
-          const siblings = typeof cur.parent.getChildren === "function" ? cur.parent.getChildren() : []
-          if (siblings.some((s: any) => s?.id === "session-pane") && cur.id !== "session-pane") {
-            outerHost = cur
-            const kids = typeof cur.getChildren === "function" ? cur.getChildren() : []
-            innerPanel = kids[0]
-            origOuterWidth = outerHost.width
-            origInnerWidth = innerPanel?.width
-            break
-          }
-          cur = cur.parent
-        }
-      }
-      if (!outerHost) return
-      const cols =
-        (typeof (ctx.renderer as any)?.width === "number" ? (ctx.renderer as any).width : 0) ||
-        process.stdout.columns ||
-        140
-      const target = computeSidebarWidth(cols, ctx.options?.sidebarWidth)
-      try {
-        outerHost.width = target
-        if (innerPanel) innerPanel.width = target
-      } catch {
-        // ignorar si el host no permite cambio de ancho
-      }
-    }
-
-    const t1 = setTimeout(applyWidth, 30)
-    const t2 = setTimeout(applyWidth, 250)
-    const onResize = () => applyWidth()
+    const t1 = setTimeout(applySidebarWidth, 30)
+    const t2 = setTimeout(applySidebarWidth, 250)
+    const onResize = () => applySidebarWidth()
     process.stdout.on("resize", onResize)
 
     onCleanup(() => {
@@ -248,7 +251,7 @@ export function Sidebar(props: {
     })
   })
 
-  // --- Navegación completa de la sidebar por teclado (activa solo cuando la sidebar está enfocada) ---
+  // Navegación completa de la sidebar por teclado (activa solo cuando la sidebar está enfocada)
   ctx.keymap.layer(() => ({
     mode: "global",
     priority: 40,
@@ -256,42 +259,42 @@ export function Sidebar(props: {
     commands: [
       {
         id: "extender.sidebar.exit",
-        title: "Volver al chat",
+        title: L("Back to chat", "Volver al chat"),
         group: "Extender",
         bind: "escape",
         run: blurSidebarNav,
       },
       {
         id: "extender.sidebar.up",
-        title: "Elemento anterior",
+        title: L("Previous item", "Elemento anterior"),
         group: "Extender",
         bind: "up,k",
         run: () => setNavIndex((i) => Math.max(0, i - 1)),
       },
       {
         id: "extender.sidebar.down",
-        title: "Elemento siguiente",
+        title: L("Next item", "Elemento siguiente"),
         group: "Extender",
         bind: "down,j",
         run: () => setNavIndex((i) => Math.min(Math.max(0, itemCount() - 1), i + 1)),
       },
       {
         id: "extender.sidebar.prev-tab",
-        title: "Pestaña anterior",
+        title: L("Previous tab", "Pestaña anterior"),
         group: "Extender",
         bind: "left,h",
         run: () => cycleTab(-1),
       },
       {
         id: "extender.sidebar.next-tab",
-        title: "Pestaña siguiente",
+        title: L("Next tab", "Pestaña siguiente"),
         group: "Extender",
         bind: "right,l",
         run: () => cycleTab(1),
       },
       {
         id: "extender.sidebar.activate",
-        title: "Abrir elemento seleccionado",
+        title: L("Open selected item", "Abrir elemento seleccionado"),
         group: "Extender",
         bind: "return",
         run: () => {
@@ -300,21 +303,21 @@ export function Sidebar(props: {
       },
       {
         id: "extender.sidebar.back",
-        title: "Subir carpeta",
+        title: L("Collapse / parent dir", "Subir carpeta"),
         group: "Extender",
         bind: "backspace",
         run: () => goBack(),
       },
       {
         id: "extender.sidebar.search",
-        title: "Enfocar buscador",
+        title: L("Focus search", "Enfocar buscador"),
         group: "Extender",
         bind: "/",
         run: focusSearch,
       },
       {
         id: "extender.sidebar.online",
-        title: "Buscar online (Skills/MCP)",
+        title: L("Search online (Skills/MCP)", "Buscar online (Skills/MCP)"),
         group: "Extender",
         bind: "o",
         run: () => {
@@ -325,7 +328,7 @@ export function Sidebar(props: {
       },
       ...UI_TABS.map((tab, idx) => ({
         id: `extender.sidebar.jump.${tab.id}`,
-        title: `Ir a ${tab.label}`,
+        title: `Tab ${tabLabel(tab, prefs.language)}`,
         group: "Extender",
         bind: String(idx + 1),
         run: () => setTab(tab.id),
@@ -333,44 +336,8 @@ export function Sidebar(props: {
     ],
   }))
 
-  const hasCommand = (id: string) => ctx.keymap.commands().some((command) => command.id === id)
-
-  const openSettings = () => {
-    if (hasCommand("opencode.settings")) {
-      ctx.keymap.dispatch("opencode.settings")
-      return
-    }
-    ctx.ui.toast.show({ message: "Ajustes: pulsa Ctrl+P y elige Open settings", variant: "info" })
-  }
-
-  const openModels = async () => {
-    if (hasCommand("model.list")) {
-      ctx.keymap.dispatch("model.list")
-      return
-    }
-    try {
-      const location = { directory: root() }
-      await ctx.data.location.model.sync(location)
-      const models = (ctx.data.location.model.list(location) ?? []).filter((model: any) => model.enabled !== false)
-      const picked = await ctx.ui.dialog.select<{ id: string; providerID: string }>({
-        title: "Modelos",
-        options: models.map((model: any) => ({
-          title: `${model.providerID}/${model.modelID}`,
-          value: { id: model.modelID, providerID: model.providerID },
-          description: model.name,
-          category: model.providerID,
-        })),
-        search: (text, options) => {
-          const needle = text.toLowerCase()
-          return options.filter((option) => option.title.toLowerCase().includes(needle))
-        },
-      })
-      if (!picked) return
-      await ctx.client.session.switchModel({ sessionID: activeSessionID(), model: picked })
-      ctx.ui.toast.show({ message: "Modelo cambiado", variant: "success" })
-    } catch (error) {
-      ctx.ui.toast.show({ title: "Modelos", message: errorMessage(error), variant: "error" })
-    }
+  const openExtSettings = () => {
+    void openExtenderSettings(ctx, props.rpc, prefs, updatePrefs, activeSessionID())
   }
 
   const openPlan = (sessionID: string) => {
@@ -400,8 +367,13 @@ export function Sidebar(props: {
             variant={navActive() ? "accent" : "ghost"}
             onPress={() => (navActive() ? blurSidebarNav() : focusSidebarNav())}
           />
-          <ActionButton theme={ctx.theme} label="Ajustes" onPress={openSettings} />
-          <ActionButton theme={ctx.theme} label="Modelos" onPress={() => void openModels()} />
+          <ActionButton theme={ctx.theme} label="⚙" compact variant="primary" onPress={openExtSettings} />
+          <ActionButton theme={ctx.theme} label={L("Settings", "Ajustes")} onPress={() => openNativeSettings(ctx, prefs.language)} />
+          <ActionButton
+            theme={ctx.theme}
+            label={L("Models", "Modelos")}
+            onPress={() => void openModelPicker(ctx, activeSessionID(), root(), prefs.language)}
+          />
         </box>
       </box>
 
@@ -428,7 +400,7 @@ export function Sidebar(props: {
           value={query()}
           onInput={(value: string) => setQuery(value)}
           onSubmit={(value: unknown) => triggerOnlineFromSearch(typeof value === "string" ? value : query())}
-          placeholder={tabMeta().placeholder}
+          placeholder={tabPlaceholder(tabMeta(), prefs.language)}
           flexGrow={1}
           minWidth={0}
         />
@@ -501,10 +473,12 @@ export function Sidebar(props: {
         </Show>
       </box>
 
-      <Show when={navActive()}>
+      <Show when={navActive() || Boolean(prefs.showKeyboardHints)}>
         <box paddingLeft={1} flexShrink={0}>
-          <text fg={c.accent} wrapMode="none" truncate>
-            ↑↓ mover · ↵ abrir · ←→ pestaña · / buscar · Esc chat
+          <text fg={navActive() ? c.accent : c.faint} wrapMode="none" truncate>
+            {navActive()
+              ? L("↑↓ move · ↵ open · ←→ tab · / search · Esc chat", "↑↓ mover · ↵ abrir · ←→ pestaña · / buscar · Esc chat")
+              : L("Alt+S keys · Alt+E settings · Alt+W/N width", "Alt+S teclado · Alt+E config · Alt+W/N ancho")}
           </text>
         </box>
       </Show>

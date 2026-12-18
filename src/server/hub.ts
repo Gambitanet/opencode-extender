@@ -3,7 +3,7 @@ import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import type { HubItem, HubSearchResult } from "../rpc.js"
-import { configDir, expandHome, jsonSafe, slugify } from "./fs.js"
+import { configDir, expandHome, jsonSafe, parseJsonc, slugify } from "./fs.js"
 
 const USER_AGENT = "opencode-extender/1.0"
 const CACHE_TTL_MS = 15 * 60_000
@@ -1041,10 +1041,6 @@ export async function hubResolveMcp(item: HubItem): Promise<{
   }
 }
 
-function stripJsonComments(raw: string): string {
-  return raw.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (match) => (match.startsWith('"') ? match : ""))
-}
-
 async function editOpencodeConfig(
   scope: "global" | "project",
   root: string,
@@ -1061,12 +1057,7 @@ async function editOpencodeConfig(
     raw = JSON.stringify({ $schema: "https://opencode.ai/config.json" }, null, 2)
   }
 
-  let parsed: Record<string, any>
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    parsed = JSON.parse(stripJsonComments(raw))
-  }
+  const parsed = parseJsonc<Record<string, any>>(raw)
 
   const message = mutate(parsed)
   await mkdir(dirname(configPath), { recursive: true })

@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import type { ExtenderClient, HubItem, HubSearchResult } from "../rpc.js"
-import { errorMessage } from "./util.js"
+import { tr, type UiLanguagePref } from "./i18n.js"
+import { errorMessage, filterSelectOptions } from "./util.js"
 
 /** Busca Skills en internet (skills.sh, ClawHub, repos oficiales, GitHub y npm) e instala sin npx. */
 export async function openOnlineSkillSearch(
@@ -10,27 +11,33 @@ export async function openOnlineSkillSearch(
   initialQuery = "",
   onInstalled?: () => void,
   directSearch = false,
+  limit = 25,
+  lang?: UiLanguagePref,
 ): Promise<void> {
+  const L = (en: string, es: string) => tr(lang, en, es)
   const query =
     directSearch || initialQuery.trim()
       ? initialQuery.trim()
       : await ctx.ui.dialog.prompt({
-          title: "🌐 Buscar Skills en internet",
-          description: "Fuentes: skills.sh · ClawHub · Anthropic/OpenAI/Vercel/Superpowers · GitHub · npm",
-          placeholder: "Ej. react, git, android, docker, pentest, python…",
+          title: L("🌐 Search Skills online", "🌐 Buscar Skills en internet"),
+          description: L(
+            "Sources: skills.sh · ClawHub · Anthropic/OpenAI/Vercel/Superpowers · GitHub · npm",
+            "Fuentes: skills.sh · ClawHub · Anthropic/OpenAI/Vercel/Superpowers · GitHub · npm",
+          ),
+          placeholder: L("e.g. react, git, android, docker, pentest, python…", "Ej. react, git, android, docker, pentest, python…"),
         })
   if (query === undefined) return
   const cleanQuery = query.trim() || "agent"
 
   ctx.ui.toast.show({
     title: "Skills online",
-    message: `Buscando "${cleanQuery}" en 5 fuentes…`,
+    message: L(`Searching "${cleanQuery}" across 5 sources…`, `Buscando "${cleanQuery}" en 5 fuentes…`),
     variant: "info",
   })
 
   let result: HubSearchResult
   try {
-    result = await rpc.hubSearch({ kind: "skill", query: cleanQuery, limit: 25 })
+    result = await rpc.hubSearch({ kind: "skill", query: cleanQuery, limit })
   } catch (error) {
     ctx.ui.toast.show({ title: "Error de búsqueda", message: errorMessage(error), variant: "error" })
     return
@@ -55,16 +62,7 @@ export async function openOnlineSkillSearch(
       description: `${item.description}${item.detail ? ` · ${item.detail}` : ""}`,
       category: item.source.toUpperCase(),
     })),
-    search: (text, opts) => {
-      const needle = text.trim().toLowerCase()
-      if (!needle) return opts
-      return opts.filter(
-        (opt) =>
-          opt.title.toLowerCase().includes(needle) ||
-          (opt.description ?? "").toLowerCase().includes(needle) ||
-          (opt.category ?? "").toLowerCase().includes(needle),
-      )
-    },
+    search: (text, opts) => filterSelectOptions(text, opts),
     actions: [
       {
         bind: "ctrl+d",
@@ -122,27 +120,35 @@ export async function openOnlineMcpSearch(
   initialQuery = "",
   onInstalled?: () => void,
   directSearch = false,
+  limit = 25,
+  lang?: UiLanguagePref,
 ): Promise<void> {
+  const L = (en: string, es: string) => tr(lang, en, es)
   const query =
     directSearch || initialQuery.trim()
       ? initialQuery.trim()
       : await ctx.ui.dialog.prompt({
-          title: "🌐 Buscar servidores MCP en internet",
-          description: "Fuentes: Registro Oficial MCP · Oficiales · npm · GitHub · Awesome MCP (+5.000)",
-          placeholder: "Ej. github, postgres, notion, stripe, slack, browser, docker…",
+          title: L("🌐 Search MCP servers online", "🌐 Buscar servidores MCP en internet"),
+          description: L(
+            "Sources: Official MCP Registry · Reference MCP · npm · GitHub · Awesome MCP (5,000+)",
+            "Fuentes: Registro Oficial MCP · Oficiales · npm · GitHub · Awesome MCP (+5.000)",
+          ),
+          placeholder: L("e.g. github, postgres, notion, stripe, slack, browser, docker…", "Ej. github, postgres, notion, stripe, slack, browser, docker…"),
         })
   if (query === undefined) return
   const cleanQuery = query.trim()
 
   ctx.ui.toast.show({
     title: "MCP online",
-    message: cleanQuery ? `Buscando MCP "${cleanQuery}" en 5 fuentes…` : "Cargando servidores MCP desde 5 fuentes…",
+    message: cleanQuery
+      ? L(`Searching MCP "${cleanQuery}" across 5 sources…`, `Buscando MCP "${cleanQuery}" en 5 fuentes…`)
+      : L("Loading MCP servers from 5 sources…", "Cargando servidores MCP desde 5 fuentes…"),
     variant: "info",
   })
 
   let result: HubSearchResult
   try {
-    result = await rpc.hubSearch({ kind: "mcp", query: cleanQuery, limit: 25 })
+    result = await rpc.hubSearch({ kind: "mcp", query: cleanQuery, limit })
   } catch (error) {
     ctx.ui.toast.show({ title: "Error de búsqueda MCP", message: errorMessage(error), variant: "error" })
     return
@@ -174,16 +180,7 @@ export async function openOnlineMcpSearch(
               ? "GITHUB / AUTO"
               : "MANUAL",
     })),
-    search: (text, opts) => {
-      const needle = text.trim().toLowerCase()
-      if (!needle) return opts
-      return opts.filter(
-        (opt) =>
-          opt.title.toLowerCase().includes(needle) ||
-          (opt.description ?? "").toLowerCase().includes(needle) ||
-          (opt.category ?? "").toLowerCase().includes(needle),
-      )
-    },
+    search: (text, opts) => filterSelectOptions(text, opts),
     actions: [
       {
         bind: "ctrl+d",

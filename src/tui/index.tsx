@@ -1,21 +1,42 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { extenderClient } from "../rpc.js"
+import { createNewSession, getTerminalColumns, openModelPicker, openNativeSettings } from "./actions.js"
 import { openCompactionMenu } from "./compaction.js"
 import { ContextBar } from "./context-bar.js"
 import { openFilePicker } from "./file-picker.js"
 import { openOnlineMcpSearch, openOnlineSkillSearch } from "./hub-dialog.js"
+import { tr } from "./i18n.js"
 import { openPlanPopup } from "./plan.js"
 import { PromptAttachButton } from "./prompt-attach.js"
 import { openPromptsDialog } from "./prompts.js"
+import { openExtenderSettings } from "./settings.js"
 import { Sidebar } from "./sidebar.js"
-import { UI_STORE_KEY, UI_TABS, type UiState } from "./ui.js"
-import { currentSessionID, errorMessage, formatTokens, openSession, sessionRoot } from "./util.js"
+import { DEFAULT_UI_STATE, UI_STORE_KEY, UI_TABS, resolveSidebarWidth, tabLabel, type UiState } from "./ui.js"
+import { currentSessionID, formatTokens, sessionRoot } from "./util.js"
 
 export default Plugin.define({
   id: "extender.tui",
   setup(context) {
     const rpc = extenderClient(context.client)
-    const [ui, updateUi] = context.storage.store<UiState>(UI_STORE_KEY, { initial: { tab: "sessions" } })
+    const configuredWidth =
+      typeof context.options?.sidebarWidth === "number" && Number.isFinite(context.options.sidebarWidth)
+        ? Math.round(context.options.sidebarWidth)
+        : DEFAULT_UI_STATE.sidebarWidth
+
+    const [ui, updateUi] = context.storage.store<UiState>(UI_STORE_KEY, {
+      initial: {
+        ...DEFAULT_UI_STATE,
+        sidebarWidth: configuredWidth,
+      },
+    })
+
+    if (ui.defaultTab && ui.defaultTab !== "last" && ui.tab !== ui.defaultTab) {
+      void updateUi((draft) => {
+        draft.tab = ui.defaultTab as UiState["tab"]
+      }).catch(() => undefined)
+    }
+
+    const L = (en: string, es: string) => tr(ui.language, en, es)
 
     let focusSidebarFn: () => void = () => undefined
     let focusSearchFn: () => void = () => undefined
@@ -35,31 +56,38 @@ export default Plugin.define({
       if (focus) setTimeout(() => focusSidebarFn(), 20)
     }
 
-    const newSession = async () => {
-      try {
-        const id = currentSessionID(context)
-        const directory = sessionRoot(context, id)
-        const created: any = await context.client.session.create(directory ? { location: { directory } } : {})
-        if (created?.id) openSession(context, String(created.id))
-      } catch (error) {
-        context.ui.toast.show({ title: "Nueva sesión", message: errorMessage(error), variant: "error" })
-      }
+    const adjustSidebarWidth = (delta: number) => {
+      const current = resolveSidebarWidth(getTerminalColumns(context), ui.sidebarWidth, context.options?.sidebarWidth)
+      const next = Math.min(90, Math.max(36, current + delta))
+      void updateUi((draft) => {
+        draft.sidebarWidth = next
+      }).catch(() => undefined)
+      context.ui.toast.show({
+        message: L(`Sidebar width: ${next} cols`, `Ancho sidebar: ${next} cols`),
+        variant: "info",
+        duration: 1800,
+      })
     }
 
     const openAttach = () => {
       const id = currentSessionID(context)
       if (!id) {
-        context.ui.toast.show({ message: "Abre una sesión para adjuntar archivos", variant: "warning" })
+        context.ui.toast.show({
+          message: L("Open a session to attach files", "Abre una sesión para adjuntar archivos"),
+          variant: "warning",
+        })
         return
       }
       openFilePicker(context, rpc, {
         sessionID: id,
         initialDir: sessionRoot(context, id) || "~",
         mode: "attach",
+        initialShowHidden: Boolean(ui.showHiddenFiles),
+        language: ui.language,
       })
     }
 
-    // --- Auto-compactación inteligente (Compactar+ modo Auto) ---
+    // --- Auto-compactación inteligente (Compact+ modo Auto) ---
     const lastAutoCompact = new Map<string, number>()
     const stopIdleListener = context.data.on("session.idle", (event: any) => {
       const sessionID = String(event?.data?.sessionID ?? "")
@@ -111,8 +139,8 @@ export default Plugin.define({
           await rpc.compactionPrepare({ sessionID, strategy: cfg.strategy })
           await context.client.session.compact({ sessionID })
           context.ui.toast.show({
-            title: "Compactar+ AUTO",
-            message: `${formatTokens(used)} tokens (${pct}%) → compactando (${cfg.strategy})`,
+            title: "Compact+ AUTO",
+            message: `${formatTokens(used)} tokens (${pct}%) → ${cfg.strategy}`,
             variant: "info",
             duration: 5000,
           })
@@ -127,8 +155,33 @@ export default Plugin.define({
       priority: 5,
       commands: [
         {
+          id: "extender.config",
+          title: L("Extender: settings (sidebar width, language, HUD, [+])", "Extender: configuración (ancho sidebar, idioma, HUD, [+])"),
+          group: "Extender",
+          bind: "alt+e",
+          palette: true,
+          slash: { name: "extender-settings", aliases: ["ext-config", "sidebar-width"] },
+          run: () => void openExtenderSettings(context, rpc, ui, updateUi, currentSessionID(context)),
+        },
+        {
+          id: "extender.sidebar.wider",
+          title: L("Extender: widen sidebar (+4 cols)", "Extender: ensanchar sidebar (+4 cols)"),
+          group: "Extender",
+          bind: "alt+w",
+          palette: true,
+          run: () => adjustSidebarWidth(4),
+        },
+        {
+          id: "extender.sidebar.narrower",
+          title: L("Extender: narrow sidebar (-4 cols)", "Extender: estrechar sidebar (-4 cols)"),
+          group: "Extender",
+          bind: "alt+n",
+          palette: true,
+          run: () => adjustSidebarWidth(-4),
+        },
+        {
           id: "extender.attach",
-          title: "Extender: adjuntar archivo al chat (+)",
+          title: L("Extender: attach file to chat (+)", "Extender: adjuntar archivo al chat (+)"),
           group: "Extender",
           bind: "alt+a",
           palette: true,
@@ -138,16 +191,16 @@ export default Plugin.define({
         },
         {
           id: "extender.prompts",
-          title: "Extender: biblioteca de prompts rápidos (con IA y online)",
+          title: L("Extender: quick prompts library (English + AI + online)", "Extender: biblioteca de prompts (inglés + IA + online)"),
           group: "Extender",
           bind: "alt+p",
           palette: true,
           slash: { name: "prompts", aliases: ["plantillas"] },
-          run: () => void openPromptsDialog(context, rpc),
+          run: () => void openPromptsDialog(context, rpc, currentSessionID(context), ui.language),
         },
         {
           id: "extender.compact-plus",
-          title: "Extender: Compactar+ (ahorro de tokens y modo Auto)",
+          title: L("Extender: Compact+ (token savings & Auto mode)", "Extender: Compactar+ (ahorro de tokens y modo Auto)"),
           group: "Extender",
           bind: "alt+c",
           palette: true,
@@ -160,7 +213,7 @@ export default Plugin.define({
         },
         {
           id: "extender.sidebar.focus",
-          title: "Extender: enfocar sidebar para navegar con teclado",
+          title: L("Extender: focus sidebar for keyboard navigation", "Extender: enfocar sidebar para navegar con teclado"),
           group: "Extender",
           bind: "alt+s",
           palette: true,
@@ -168,33 +221,51 @@ export default Plugin.define({
         },
         {
           id: "extender.sidebar.search-focus",
-          title: "Extender: enfocar buscador de la sidebar",
+          title: L("Extender: focus sidebar search", "Extender: enfocar buscador de la sidebar"),
           group: "Extender",
-          bind: "alt+/",
+          bind: "alt+f",
           palette: true,
           run: () => focusSearchFn(),
         },
         {
           id: "extender.hub-skills",
-          title: "Extender: buscar e instalar Skills en internet",
+          title: L("Extender: search & install Skills online", "Extender: buscar e instalar Skills en internet"),
           group: "Extender",
           palette: true,
           slash: { name: "hub-skills", arguments: true },
           run: (input?: string) =>
-            void openOnlineSkillSearch(context, rpc, sessionRoot(context, currentSessionID(context)), input ?? "", undefined, Boolean(input?.trim())),
+            void openOnlineSkillSearch(
+              context,
+              rpc,
+              sessionRoot(context, currentSessionID(context)),
+              input ?? "",
+              undefined,
+              Boolean(input?.trim()),
+              ui.hubLimit ?? DEFAULT_UI_STATE.hubLimit,
+              ui.language,
+            ),
         },
         {
           id: "extender.hub-mcp",
-          title: "Extender: buscar e instalar MCP en internet",
+          title: L("Extender: search & install MCP servers online", "Extender: buscar e instalar MCP en internet"),
           group: "Extender",
           palette: true,
           slash: { name: "hub-mcp", arguments: true },
           run: (input?: string) =>
-            void openOnlineMcpSearch(context, rpc, sessionRoot(context, currentSessionID(context)), input ?? "", undefined, Boolean(input?.trim())),
+            void openOnlineMcpSearch(
+              context,
+              rpc,
+              sessionRoot(context, currentSessionID(context)),
+              input ?? "",
+              undefined,
+              Boolean(input?.trim()),
+              ui.hubLimit ?? DEFAULT_UI_STATE.hubLimit,
+              ui.language,
+            ),
         },
         {
           id: "extender.plan",
-          title: "Extender: ver plan de la sesión",
+          title: L("Extender: view session plan", "Extender: ver plan de la sesión"),
           group: "Extender",
           palette: true,
           slash: { name: "plan-view" },
@@ -206,40 +277,31 @@ export default Plugin.define({
         },
         {
           id: "extender.new-session",
-          title: "Extender: nueva sesión en el proyecto actual",
+          title: L("Extender: new session in current project", "Extender: nueva sesión en el proyecto actual"),
           group: "Extender",
           palette: true,
-          run: () => void newSession(),
+          run: () => void createNewSession(context, sessionRoot(context, currentSessionID(context)), ui.language),
         },
         {
           id: "extender.settings",
-          title: "Extender: ajustes",
+          title: L("Extender: OpenCode settings", "Extender: ajustes de OpenCode"),
           group: "Extender",
           palette: true,
-          run: () => {
-            if (context.keymap.commands().some((command) => command.id === "opencode.settings")) {
-              context.keymap.dispatch("opencode.settings")
-            } else {
-              context.ui.toast.show({ message: "Usa Ctrl+P → Open settings", variant: "info" })
-            }
-          },
+          run: () => openNativeSettings(context, ui.language),
         },
         {
           id: "extender.models",
-          title: "Extender: modelos",
+          title: L("Extender: switch model", "Extender: modelos"),
           group: "Extender",
           palette: true,
           run: () => {
-            if (context.keymap.commands().some((command) => command.id === "model.list")) {
-              context.keymap.dispatch("model.list")
-            } else {
-              context.ui.toast.show({ message: "Usa Ctrl+P → List models", variant: "info" })
-            }
+            const id = currentSessionID(context)
+            if (id) void openModelPicker(context, id, sessionRoot(context, id), ui.language)
           },
         },
         ...UI_TABS.map((tab, index) => ({
           id: `extender.tab.${tab.id}`,
-          title: `Extender: pestaña ${tab.label}`,
+          title: `Extender: ${tabLabel(tab, ui.language)}`,
           group: "Extender",
           bind: `alt+${index + 1}`,
           palette: true as const,
@@ -248,7 +310,7 @@ export default Plugin.define({
       ],
     }))
 
-    // 1. Sidebar amplia y navegable con teclado (Ses / MCP / Skills / Files / Git / Run).
+    // 1. Sidebar configurable, amplia y navegable con teclado (Ses / MCP / Skills / Files / Git / Run).
     const stopSidebar = context.ui.slot({
       replace: "sidebar.content",
       render: (input) => (
@@ -263,16 +325,18 @@ export default Plugin.define({
       ),
     })
 
-    // 2. Barra HUD de contexto, coste, caché y controles rápidos encima del composer.
+    // 2. Barra HUD configurable de contexto, coste, caché y controles rápidos encima del composer.
     const stopContextBar = context.ui.slot({
       append: "session.composer.top",
-      render: (input) => <ContextBar context={context} rpc={rpc} sessionID={input.sessionID} />,
+      render: (input) => (
+        <ContextBar context={context} rpc={rpc} sessionID={input.sessionID} prefs={ui} updatePrefs={updateUi} />
+      ),
     })
 
-    // 3. Botón [+] montado DENTRO del propio cuadro donde se introduce el texto del chat.
+    // 3. Botón [+] configurable (dentro del cuadro de texto, footer u oculto).
     const stopAttach = context.ui.slot({
       prepend: "prompt.footer",
-      render: (input) => <PromptAttachButton context={context} rpc={rpc} sessionID={input.sessionID} />,
+      render: (input) => <PromptAttachButton context={context} rpc={rpc} prefs={ui} sessionID={input.sessionID} />,
     })
 
     return () => {

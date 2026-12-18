@@ -72,6 +72,24 @@ export function shortText(value: string | undefined, fallback: string): string {
   return value && value.trim() ? value.trim() : fallback
 }
 
+export function matchesSearch(query: string, ...fields: Array<string | undefined>): boolean {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return true
+  return fields.some((field) => (field ?? "").toLowerCase().includes(needle))
+}
+
+export function filterSelectOptions<T extends { title: string; description?: string; category?: string; value: unknown }>(
+  query: string,
+  options: readonly T[],
+  alwaysKeepValues?: ReadonlySet<unknown>,
+): readonly T[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return options
+  return options.filter(
+    (opt) => alwaysKeepValues?.has(opt.value) || matchesSearch(needle, opt.title, opt.description, opt.category),
+  )
+}
+
 /** Convierte una ruta local absoluta en una URI `file://` válida para `session.prompt({ files })`. */
 export function pathToFileUri(filePath: string): string {
   const normalized = filePath.replace(/\\/g, "/")

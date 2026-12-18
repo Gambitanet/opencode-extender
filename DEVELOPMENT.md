@@ -13,7 +13,10 @@ Documento compacto diseñado para iterar rápido (incluso con modelos económico
   - `prompts.ts`: 18 plantillas integradas, CRUD persistente en `~/.config/opencode/extender-prompts.json` (con lectura de migración desde `tui-plus-prompts.json`) y búsqueda online en `awesome-chatgpt-prompts`.
   - `git.ts`: `gitStatus`, `gitDiff`, `gitCommit`, `gitWorktree` con `execFile`.
 - `src/tui/`:
-  - `index.tsx`: entrada TUI (`extender.tui`), keymaps (`Alt+1..6`, `Alt+S`, `Alt+/`, `Alt+A`, `Alt+P`, `Alt+C`), slots (`sidebar.content`, `session.composer.top`, `prompt.footer`) y auto-compactación.
+  - `index.tsx`: entrada TUI (`extender.tui`), keymaps (`Alt+E`, `Alt+W/N`, `Alt+1..6`, `Alt+S`, `Alt+F`, `Alt+A`, `Alt+P`, `Alt+C`), slots y auto-compactación.
+  - `actions.ts`: helpers compartidos (`getTerminalColumns`, `openNativeSettings`, `openModelPicker`, `createNewSession`, `refreshLocationSkills/Mcp`).
+  - `i18n.ts`: detección automática del idioma de la interfaz (`Auto` / `EN` / `ES`) y helper `tr(...)`.
+  - `settings.tsx`: panel interactivo **⚙ Extender Settings** (ancho de sidebar, idioma, botón `[+]`, HUD, coste/caché, ocultos, límite Hub).
   - `components.tsx`: **`ActionButton`**, `Divider`, `EmptyState`.
   - `ui.ts`: pestañas (`UI_TABS`: `Ses`, `MCP`, `Skills`, `Files`, `Git`, `Run`), `SidebarNav` y `palette(theme)`.
   - `util.ts`: `deferAction`, `openSession`, `pathToFileUri`, `formatTokens/Bytes/Cost`, `fileIcon`.

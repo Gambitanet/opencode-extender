@@ -1,7 +1,10 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import type { ExtenderClient, OnlinePromptItem, PromptTemplate } from "../rpc.js"
 import { openEditor } from "./editor-dialog.js"
-import { currentSessionID, errorMessage, sessionRoot } from "./util.js"
+import { tr, type UiLanguagePref } from "./i18n.js"
+import { currentSessionID, errorMessage, filterSelectOptions, sessionRoot } from "./util.js"
+
+const PINNED_PROMPT_ACTIONS = new Set<unknown>(["__ai__", "__online__", "__new__"])
 
 function extractAssistantText(messages: any[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -36,7 +39,7 @@ function parseGeneratedPrompt(raw: string, fallbackIdea: string, fallbackCategor
       const content = typeof parsed.content === "string" && parsed.content.trim() ? parsed.content.trim() : trimmed
       return { title, category, content }
     } catch {
-      // caer al texto plano
+      // fall through to plain text
     }
   }
   return {
@@ -46,30 +49,39 @@ function parseGeneratedPrompt(raw: string, fallbackIdea: string, fallbackCategor
   }
 }
 
-/** Genera un nuevo prompt profesional usando el modelo activo de OpenCode en una sesión temporal efímera. */
+/** Generates a reusable English prompt using the active OpenCode model in an ephemeral session. */
 async function createPromptWithAI(
   ctx: Plugin.Context,
   rpc: ExtenderClient,
   currentSid: string | undefined,
+  lang?: UiLanguagePref,
 ): Promise<void> {
+  const L = (en: string, es: string) => tr(lang, en, es)
+
   const idea = await ctx.ui.dialog.prompt({
-    title: "✨ Crear prompt con IA",
-    description: "Describe qué tarea quieres automatizar y la IA redactará una plantilla profesional",
-    placeholder: "Ej. Auditar queries SQL en Postgres, detectar N+1 y proponer índices…",
+    title: L("✨ Create prompt with AI", "✨ Crear prompt con IA"),
+    description: L(
+      "Describe what you need and the active model will craft a reusable English prompt",
+      "Describe qué necesitas y tu modelo activo redactará una plantilla profesional en inglés",
+    ),
+    placeholder: L(
+      "e.g. Audit PostgreSQL slow queries, detect N+1 issues, and suggest composite indexes…",
+      "Ej. Auditar queries SQL en Postgres, detectar N+1 y proponer índices…",
+    ),
   })
   if (!idea || !idea.trim()) return
 
   const category = await ctx.ui.dialog.prompt({
-    title: "✨ Categoría sugerida (opcional)",
-    value: "IA",
-    placeholder: "Código, Debug, Seguridad, Git, Datos, DevOps…",
+    title: L("✨ Suggested category (optional)", "✨ Categoría sugerida (opcional)"),
+    value: "AI",
+    placeholder: "Code, Debug, Security, Git, Data, DevOps…",
   })
   if (category === undefined) return
-  const cleanCategory = category.trim() || "IA"
+  const cleanCategory = category.trim() || "AI"
 
   ctx.ui.toast.show({
-    title: "✨ Generando prompt con IA…",
-    message: "Redactando plantilla estructurada con tu modelo activo (puede tardar unos segundos)",
+    title: L("✨ Generating English prompt…", "✨ Generando prompt con IA…"),
+    message: L("Drafting structured template with your active model…", "Redactando plantilla en inglés con tu modelo activo…"),
     variant: "info",
     duration: 12000,
   })
@@ -81,9 +93,8 @@ async function createPromptWithAI(
     const dir = sessionRoot(ctx, currentSid)
     const created: any = await ctx.client.session.create(dir ? { location: { directory: dir } } : {})
     tempSessionID = String(created?.id ?? "")
-    if (!tempSessionID) throw new Error("No se pudo crear sesión temporal para generar el prompt")
+    if (!tempSessionID) throw new Error(L("Could not create temporary session", "No se pudo crear sesión temporal"))
 
-    // Reutilizamos el modelo activo actual si es posible
     const activeModel = ctx.ui.model.current()
     if (activeModel?.providerID && activeModel?.modelID) {
       await ctx.client.session
@@ -101,14 +112,15 @@ async function createPromptWithAI(
       })
     })
 
+    // Always generate the prompt itself in crisp English for maximum LLM performance
     const metaPrompt = [
-      "Eres un experto en ingeniería de prompts para asistentes de programación.",
-      "NO uses ninguna herramienta ni leas archivos. Responde ÚNICAMENTE con un objeto JSON válido con exactamente 3 claves: title, category, content.",
-      "- title: título corto y claro en castellano (máx. 55 caracteres).",
-      `- category: una palabra de categoría en castellano (sugerencia: ${cleanCategory}).`,
-      "- content: prompt profesional, reutilizable, directo y accionable en castellano (entre 3 y 8 líneas) listo para enviar a un agente de código.",
+      "You are an expert prompt engineer for AI coding agents.",
+      "Do NOT call any tools or read any files. Reply ONLY with a valid JSON object containing exactly 3 string keys: title, category, content.",
+      "- title: concise English title (max 55 characters).",
+      `- category: one-word English category (suggestion: ${cleanCategory}).`,
+      "- content: reusable, direct, high-signal English prompt (3 to 8 lines) ready to send to a coding agent.",
       "",
-      `Necesidad del usuario: ${idea.trim()}`,
+      `User request: ${idea.trim()}`,
     ].join("\n")
 
     await ctx.client.session.prompt({ sessionID: tempSessionID, text: metaPrompt })
@@ -118,23 +130,23 @@ async function createPromptWithAI(
     const msgs = ctx.data.session.message.list(tempSessionID) ?? []
     const rawText = extractAssistantText(msgs)
     if (!rawText) {
-      throw new Error("El modelo no devolvió texto a tiempo")
+      throw new Error(L("Model did not return text in time", "El modelo no devolvió texto a tiempo"))
     }
 
     const generated = parseGeneratedPrompt(rawText, idea.trim(), cleanCategory)
     const saved = await rpc.promptsSave(generated)
 
     ctx.ui.toast.show({
-      title: "✨ Prompt generado y guardado ✓",
+      title: L("✨ AI prompt saved ✓", "✨ Prompt generado y guardado ✓"),
       message: saved.prompt.title,
       variant: "success",
       duration: 5000,
     })
 
     openEditor(ctx, {
-      title: `✨ Prompt IA · ${saved.prompt.title}`,
+      title: `✨ AI Prompt · ${saved.prompt.title}`,
       initial: saved.prompt.content,
-      hint: "Revisa o ajusta el prompt generado · Ctrl+S guardar · Esc cerrar",
+      hint: L("Review or refine generated prompt · Ctrl+S save · Esc close", "Revisa o ajusta el prompt generado · Ctrl+S guardar · Esc cerrar"),
       onSave: async (content) => {
         if (!content.trim()) return false
         await rpc.promptsSave({
@@ -143,11 +155,16 @@ async function createPromptWithAI(
           category: saved.prompt.category,
           content: content.trim(),
         })
-        return "Prompt IA actualizado ✓"
+        return L("AI prompt updated ✓", "Prompt IA actualizado ✓")
       },
     })
   } catch (error) {
-    ctx.ui.toast.show({ title: "Crear prompt con IA", message: errorMessage(error), variant: "error", duration: 6000 })
+    ctx.ui.toast.show({
+      title: L("Create prompt with AI", "Crear prompt con IA"),
+      message: errorMessage(error),
+      variant: "error",
+      duration: 6000,
+    })
   } finally {
     stopIdle?.()
     if (tempSessionID) {
@@ -156,57 +173,61 @@ async function createPromptWithAI(
   }
 }
 
-/** Busca plantillas de prompts en internet e importa o envía directamente. */
+/** Searches online prompt templates and imports or sends them to the active session. */
 async function searchOnlinePromptsDialog(
   ctx: Plugin.Context,
   rpc: ExtenderClient,
   sid: string | undefined,
+  lang?: UiLanguagePref,
 ): Promise<void> {
+  const L = (en: string, es: string) => tr(lang, en, es)
+
   const query = await ctx.ui.dialog.prompt({
-    title: "🌐 Buscar prompts en internet",
-    description: "Busca en awesome-chatgpt-prompts (catálogo comunitario de prompts Dev y generales)",
-    placeholder: "Ej. linux, python, security, sql, architect, reviewer… (vacío = top Dev)",
+    title: L("🌐 Search prompts online", "🌐 Buscar prompts en internet"),
+    description: L(
+      "Searches awesome-chatgpt-prompts (community Dev & general English prompt catalog)",
+      "Busca en awesome-chatgpt-prompts (catálogo comunitario de prompts Dev y generales en inglés)",
+    ),
+    placeholder: L("e.g. linux, python, security, sql, architect, reviewer…", "Ej. linux, python, security, sql, architect, reviewer…"),
   })
   if (query === undefined) return
 
-  ctx.ui.toast.show({ title: "Prompts online", message: "Consultando catálogo de prompts…", variant: "info" })
+  ctx.ui.toast.show({
+    title: L("Online prompts", "Prompts online"),
+    message: L("Fetching prompt catalog…", "Consultando catálogo de prompts…"),
+    variant: "info",
+  })
   let res: { items: OnlinePromptItem[]; warnings: string[] }
   try {
     res = await rpc.promptsSearchOnline({ query: query.trim(), limit: 40 })
   } catch (error) {
-    ctx.ui.toast.show({ title: "Prompts online", message: errorMessage(error), variant: "error" })
+    ctx.ui.toast.show({ title: L("Online prompts", "Prompts online"), message: errorMessage(error), variant: "error" })
     return
   }
 
   if (res.items.length === 0) {
     await ctx.ui.dialog.alert({
-      title: "Sin resultados",
-      message: res.warnings.join("\n") || `No se encontraron prompts online para "${query}".`,
+      title: L("No results", "Sin resultados"),
+      message: res.warnings.join("\n") || L(`No online prompts found for "${query}".`, `No se encontraron prompts online para "${query}".`),
     })
     return
   }
 
   const byId = new Map(res.items.map((item) => [item.id, item]))
   const picked = await ctx.ui.dialog.select<string>({
-    title: `🌐 Prompts online (${res.items.length})`,
-    placeholder: "Filtra resultados… ↑↓ mover · Enter importar · Ctrl+D ver texto",
+    title: L(`🌐 Online prompts (${res.items.length})`, `🌐 Prompts online (${res.items.length})`),
+    placeholder: L("Filter results… ↑↓ move · Enter import · Ctrl+D preview", "Filtra resultados… ↑↓ mover · Enter importar · Ctrl+D ver texto"),
     options: res.items.map((item) => ({
       title: item.title,
       value: item.id,
       description: item.content.replace(/\s+/g, " ").slice(0, 120),
       category: item.category.toUpperCase(),
     })),
-    search: (q, opts) => {
-      const needle = q.trim().toLowerCase()
-      if (!needle) return opts
-      return opts.filter(
-        (opt) => opt.title.toLowerCase().includes(needle) || (opt.description ?? "").toLowerCase().includes(needle),
-      )
-    },
+    search: (q, opts) => filterSelectOptions(q, opts),
     actions: [
       {
         bind: "ctrl+d",
-        title: "Ver completo",
+        title: L("Preview", "Ver completo"),
         onTrigger: (id) => {
           const item = byId.get(id)
           if (item) {
@@ -223,25 +244,31 @@ async function searchOnlinePromptsDialog(
   const action = await ctx.ui.dialog.select<"save" | "send" | "both">({
     title: `Prompt: ${item.title}`,
     options: [
-      { title: "Guardar en mi biblioteca y editar", value: "save" },
-      ...(sid ? [{ title: "Guardar y enviar ahora al chat", value: "both" as const }] : []),
-      ...(sid ? [{ title: "Solo enviar al chat", value: "send" as const }] : []),
+      { title: L("Save to my library", "Guardar en mi biblioteca"), value: "save" },
+      ...(sid ? [{ title: L("Save and send to chat now", "Guardar y enviar ahora al chat"), value: "both" as const }] : []),
+      ...(sid ? [{ title: L("Send to chat only", "Solo enviar al chat"), value: "send" as const }] : []),
     ],
   })
   if (!action) return
 
   if (action === "save" || action === "both") {
     await rpc.promptsSave({ title: item.title, category: item.category, content: item.content })
-    ctx.ui.toast.show({ title: "Prompt importado ✓", message: item.title, variant: "success" })
+    ctx.ui.toast.show({ title: L("Prompt imported ✓", "Prompt importado ✓"), message: item.title, variant: "success" })
   }
   if ((action === "send" || action === "both") && sid) {
     await ctx.client.session.prompt({ sessionID: sid, text: item.content })
-    ctx.ui.toast.show({ title: "Prompt enviado", message: item.title, variant: "success" })
+    ctx.ui.toast.show({ title: L("Prompt sent", "Prompt enviado"), message: item.title, variant: "success" })
   }
 }
 
-/** Popup de Biblioteca de Prompts rápidos: 18 plantillas, búsqueda local y online, creación con IA, edición y teclado completo. */
-export async function openPromptsDialog(ctx: Plugin.Context, rpc: ExtenderClient, sessionID?: string): Promise<void> {
+/** Quick Prompts popup: 18 English templates, local & online search, AI generator, and full keyboard nav. */
+export async function openPromptsDialog(
+  ctx: Plugin.Context,
+  rpc: ExtenderClient,
+  sessionID?: string,
+  lang?: UiLanguagePref,
+): Promise<void> {
+  const L = (en: string, es: string) => tr(lang, en, es)
   const sid = sessionID ?? currentSessionID(ctx)
   let prompts: PromptTemplate[] = []
   try {
@@ -254,22 +281,22 @@ export async function openPromptsDialog(ctx: Plugin.Context, rpc: ExtenderClient
 
   const createOrEdit = async (existing?: PromptTemplate) => {
     const title = await ctx.ui.dialog.prompt({
-      title: existing ? "Editar prompt · título" : "Nuevo prompt · título",
+      title: existing ? L("Edit prompt · title", "Editar prompt · título") : L("New prompt · title", "Nuevo prompt · título"),
       value: existing?.title ?? "",
-      placeholder: "Ej. Revisar PR / Escribir tests",
+      placeholder: "e.g. Review PR / Write tests",
     })
     if (!title || !title.trim()) return
     const category = await ctx.ui.dialog.prompt({
-      title: "Categoría del prompt",
+      title: L("Prompt category", "Categoría del prompt"),
       value: existing?.category ?? "General",
-      placeholder: "Git, Debug, Calidad, Seguridad, Datos, Código…",
+      placeholder: "Git, Debug, Quality, Security, Data, Code…",
     })
     if (category === undefined) return
 
     openEditor(ctx, {
       title: `Prompt · ${title.trim()}`,
       initial: existing?.content ?? "",
-      hint: "Escribe la plantilla del prompt · Ctrl+S guardar · Esc cerrar",
+      hint: L("Write prompt template (English recommended) · Ctrl+S save · Esc close", "Escribe la plantilla del prompt · Ctrl+S guardar · Esc cerrar"),
       onSave: async (content) => {
         if (!content.trim()) return false
         await rpc.promptsSave({
@@ -278,40 +305,46 @@ export async function openPromptsDialog(ctx: Plugin.Context, rpc: ExtenderClient
           category: category.trim() || "General",
           content: content.trim(),
         })
-        ctx.ui.toast.show({ message: `Prompt "${title.trim()}" guardado`, variant: "success" })
-        return "Guardado ✓"
+        ctx.ui.toast.show({ message: L(`Saved "${title.trim()}"`, `Prompt "${title.trim()}" guardado`), variant: "success" })
+        return L("Saved ✓", "Guardado ✓")
       },
     })
   }
 
   const byId = new Map(prompts.map((p) => [p.id, p]))
   const picked = await ctx.ui.dialog.select<string>({
-    title: `⚡ Prompts rápidos (${prompts.length})`,
-    placeholder: "Escribe para filtrar… ↑↓ mover · Enter enviar · Ctrl+G crear IA · Ctrl+O online",
+    title: L(`⚡ Quick Prompts (${prompts.length})`, `⚡ Prompts rápidos (${prompts.length})`),
+    placeholder: L(
+      "Type to search… ↑↓ move · Enter send · Ctrl+G AI prompt · Ctrl+O online",
+      "Escribe para filtrar… ↑↓ mover · Enter enviar · Ctrl+G crear IA · Ctrl+O online",
+    ),
     options: [
       {
-        title: "✨ Crear nuevo prompt con IA…",
+        title: L("✨ Create new prompt with AI…", "✨ Crear nuevo prompt con IA…"),
         value: "__ai__",
-        description: "Describe lo que necesitas y el modelo activo redacta y guarda la plantilla",
-        category: "ACCIONES",
+        description: L(
+          "Describe what you need and the active model writes & saves an English prompt",
+          "Describe lo que necesitas y el modelo activo redacta y guarda el prompt en inglés",
+        ),
+        category: L("ACTIONS", "ACCIONES"),
       },
       {
-        title: "🌐 Buscar prompts en internet…",
+        title: L("🌐 Search prompts online…", "🌐 Buscar prompts en internet…"),
         value: "__online__",
-        description: "Explora e importa prompts de awesome-chatgpt-prompts",
-        category: "ACCIONES",
+        description: L("Browse and import from awesome-chatgpt-prompts", "Explora e importa prompts de awesome-chatgpt-prompts"),
+        category: L("ACTIONS", "ACCIONES"),
       },
       {
-        title: "+ Crear prompt manual…",
+        title: L("+ Create manual prompt…", "+ Crear prompt manual…"),
         value: "__new__",
-        description: "Redacta una nueva plantilla reutilizable en el editor",
-        category: "ACCIONES",
+        description: L("Write a custom reusable template in the editor", "Redacta una nueva plantilla reutilizable en el editor"),
+        category: L("ACTIONS", "ACCIONES"),
       },
       {
-        title: "↻ Añadir pack completo de 18 plantillas",
+        title: L("↻ Sync built-in English pack (18 templates)", "↻ Actualizar pack integrado en inglés (18 plantillas)"),
         value: "__merge__",
-        description: "Incorpora las plantillas integradas que falten sin borrar las tuyas",
-        category: "ACCIONES",
+        description: L("Adds or refreshes all 18 English templates without deleting custom ones", "Añade o actualiza las 18 plantillas en inglés sin borrar las tuyas"),
+        category: L("ACTIONS", "ACCIONES"),
       },
       ...prompts.map((p) => ({
         title: p.title,
@@ -320,41 +353,29 @@ export async function openPromptsDialog(ctx: Plugin.Context, rpc: ExtenderClient
         category: p.category.toUpperCase(),
       })),
     ],
-    search: (q, options) => {
-      const needle = q.trim().toLowerCase()
-      if (!needle) return options
-      return options.filter(
-        (opt) =>
-          opt.value === "__ai__" ||
-          opt.value === "__online__" ||
-          opt.value === "__new__" ||
-          opt.title.toLowerCase().includes(needle) ||
-          (opt.description ?? "").toLowerCase().includes(needle) ||
-          (opt.category ?? "").toLowerCase().includes(needle),
-      )
-    },
+    search: (q, options) => filterSelectOptions(q, options, PINNED_PROMPT_ACTIONS),
     actions: [
       {
         bind: "ctrl+g",
-        title: "✨ IA",
+        title: L("✨ AI", "✨ IA"),
         selection: "none",
         onTrigger: () => {
           ctx.ui.dialog.clear()
-          setTimeout(() => void createPromptWithAI(ctx, rpc, sid), 30)
+          setTimeout(() => void createPromptWithAI(ctx, rpc, sid, lang), 30)
         },
       },
       {
         bind: "ctrl+o",
-        title: "🌐 Online",
+        title: L("🌐 Online", "🌐 Online"),
         selection: "none",
         onTrigger: () => {
           ctx.ui.dialog.clear()
-          setTimeout(() => void searchOnlinePromptsDialog(ctx, rpc, sid), 30)
+          setTimeout(() => void searchOnlinePromptsDialog(ctx, rpc, sid, lang), 30)
         },
       },
       {
         bind: "ctrl+e",
-        title: "Editar",
+        title: L("Edit", "Editar"),
         onTrigger: (id) => {
           const item = byId.get(id)
           if (item) {
@@ -365,20 +386,20 @@ export async function openPromptsDialog(ctx: Plugin.Context, rpc: ExtenderClient
       },
       {
         bind: "ctrl+d",
-        title: "Eliminar",
+        title: L("Delete", "Eliminar"),
         side: "right",
         onTrigger: (id) => {
           const item = byId.get(id)
           if (!item) return
           void (async () => {
             const ok = await ctx.ui.dialog.confirm({
-              title: "Eliminar prompt",
-              message: `¿Eliminar la plantilla "${item.title}"?`,
-              label: { confirm: "Eliminar", cancel: "Cancelar" },
+              title: L("Delete prompt", "Eliminar prompt"),
+              message: L(`Delete template "${item.title}"?`, `¿Eliminar la plantilla "${item.title}"?`),
+              label: { confirm: L("Delete", "Eliminar"), cancel: L("Cancel", "Cancelar") },
             })
             if (!ok) return
             await rpc.promptsRemove({ id: item.id })
-            ctx.ui.toast.show({ message: `Prompt "${item.title}" eliminado`, variant: "info" })
+            ctx.ui.toast.show({ message: L(`Deleted "${item.title}"`, `Prompt "${item.title}" eliminado`), variant: "info" })
           })()
         },
       },
@@ -387,11 +408,11 @@ export async function openPromptsDialog(ctx: Plugin.Context, rpc: ExtenderClient
 
   if (!picked) return
   if (picked === "__ai__") {
-    await createPromptWithAI(ctx, rpc, sid)
+    await createPromptWithAI(ctx, rpc, sid, lang)
     return
   }
   if (picked === "__online__") {
-    await searchOnlinePromptsDialog(ctx, rpc, sid)
+    await searchOnlinePromptsDialog(ctx, rpc, sid, lang)
     return
   }
   if (picked === "__new__") {
@@ -402,7 +423,7 @@ export async function openPromptsDialog(ctx: Plugin.Context, rpc: ExtenderClient
     const res = await rpc.promptsMergeDefaults()
     ctx.ui.toast.show({
       title: "Prompts",
-      message: res.added > 0 ? `Añadidas ${res.added} plantillas nuevas (${res.prompts.length} total)` : "Ya tienes todas las plantillas integradas",
+      message: L(`Synced ${res.added} built-in English templates (${res.prompts.length} total)`, `Actualizadas ${res.added} plantillas en inglés (${res.prompts.length} total)`),
       variant: "success",
     })
     return
@@ -411,12 +432,12 @@ export async function openPromptsDialog(ctx: Plugin.Context, rpc: ExtenderClient
   const chosen = byId.get(picked)
   if (!chosen) return
   if (!sid) {
-    ctx.ui.toast.show({ message: "Abre una sesión para enviar un prompt", variant: "warning" })
+    ctx.ui.toast.show({ message: L("Open a session to send a prompt", "Abre una sesión para enviar un prompt"), variant: "warning" })
     return
   }
   try {
     await ctx.client.session.prompt({ sessionID: sid, text: chosen.content })
-    ctx.ui.toast.show({ title: "Prompt enviado", message: chosen.title, variant: "success" })
+    ctx.ui.toast.show({ title: L("Prompt sent", "Prompt enviado"), message: chosen.title, variant: "success" })
   } catch (error) {
     ctx.ui.toast.show({ title: "Prompts", message: errorMessage(error), variant: "error" })
   }

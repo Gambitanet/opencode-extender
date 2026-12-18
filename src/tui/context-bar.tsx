@@ -1,22 +1,33 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { Show, createEffect, createMemo, createSignal, onMount } from "solid-js"
-import type { CompactionConfig, TuiPlusClient } from "../rpc.js"
+import type { Store } from "solid-js/store"
+import type { CompactionConfig, ExtenderClient } from "../rpc.js"
+import { createNewSession, openModelPicker, openNativeSettings } from "./actions.js"
 import { openCompactionMenu } from "./compaction.js"
 import { ActionButton } from "./components.js"
 import { openFilePicker } from "./file-picker.js"
+import { tr } from "./i18n.js"
 import { openPlanPopup } from "./plan.js"
 import { openPromptsDialog } from "./prompts.js"
-import { palette } from "./ui.js"
-import { errorMessage, formatCost, formatTokens, openSession, sessionRoot } from "./util.js"
+import { openExtenderSettings } from "./settings.js"
+import { palette, type UiState } from "./ui.js"
+import { errorMessage, formatCost, formatTokens, sessionRoot } from "./util.js"
 
 /**
- * Barra HUD encima del chat:
- * - Fila 1: barra de contexto, tokens, coste ($), hit-rate del prompt cache (⚡%) y estado Auto de Compactar+.
- * - Fila 2: chips clicables (+, Agente, Modelo, Reasoning/Variante, Compactar+, Plan, Prompts, ⋯).
+ * Barra HUD encima del chat (configurable desde ⚙ Extender Settings):
+ * - Fila 1: barra de contexto, tokens, coste ($), hit-rate del prompt cache (⚡%) y estado Auto de Compact+.
+ * - Fila 2: chips clicables (+, Agente, Modelo, Reasoning/Variante, Compact+, Plan, Prompts, ⋯).
  */
-export function ContextBar(props: { context: Plugin.Context; rpc: TuiPlusClient; sessionID: string }) {
+export function ContextBar(props: {
+  context: Plugin.Context
+  rpc: ExtenderClient
+  sessionID: string
+  prefs: Store<UiState>
+  updatePrefs: (mutation: (draft: UiState) => void) => Promise<void>
+}) {
   const ctx = props.context
   const c = palette(ctx.theme)
+  const L = (en: string, es: string) => tr(props.prefs.language, en, es)
   const [compCfg, setCompCfg] = createSignal<CompactionConfig>()
 
   const root = createMemo(() => sessionRoot(ctx, props.sessionID))
@@ -58,7 +69,7 @@ export function ContextBar(props: { context: Plugin.Context; rpc: TuiPlusClient;
   const currentModelShort = createMemo(() => {
     const current = ctx.ui.model.current()
     const meta = selectedModel() as any
-    const label = meta?.name || current?.modelID || "Modelo"
+    const label = meta?.name || current?.modelID || L("Model", "Modelo")
     return label.length > 18 ? `${label.slice(0, 17)}…` : label
   })
 
@@ -67,7 +78,7 @@ export function ContextBar(props: { context: Plugin.Context; rpc: TuiPlusClient;
     const id = session?.agent
     const list = ctx.data.location.agent.list(location()) ?? []
     const found = list.find((a) => a.id === id)
-    return found?.name || id || "Agente"
+    return found?.name || id || L("Agent", "Agente")
   })
 
   const variants = createMemo(() => ctx.ui.model.variant.list())
@@ -96,13 +107,13 @@ export function ContextBar(props: { context: Plugin.Context; rpc: TuiPlusClient;
     return { used, limit, pct, cacheHit, cost }
   })
 
-  const hasCommand = (id: string) => ctx.keymap.commands().some((command) => command.id === id)
-
   const openAttach = () => {
     openFilePicker(ctx, props.rpc, {
       sessionID: props.sessionID,
       initialDir: root() || "~",
       mode: "attach",
+      initialShowHidden: Boolean(props.prefs.showHiddenFiles),
+      language: props.prefs.language,
     })
   }
 
@@ -111,12 +122,12 @@ export function ContextBar(props: { context: Plugin.Context; rpc: TuiPlusClient;
       await ctx.data.location.agent.sync(location())
       const list = (ctx.data.location.agent.list(location()) ?? []).filter((a) => !a.hidden && a.mode !== "subagent")
       if (list.length === 0) {
-        ctx.ui.toast.show({ message: "No hay agentes disponibles", variant: "info" })
+        ctx.ui.toast.show({ message: L("No agents available", "No hay agentes disponibles"), variant: "info" })
         return
       }
       const current = ctx.data.session.get(props.sessionID)?.agent
       const picked = await ctx.ui.dialog.select<string>({
-        title: "Cambiar agente de la sesión",
+        title: L("Switch session agent", "Cambiar agente de la sesión"),
         current,
         options: list.map((a) => ({
           title: a.name,
@@ -127,23 +138,26 @@ export function ContextBar(props: { context: Plugin.Context; rpc: TuiPlusClient;
       if (!picked) return
       await ctx.client.session.switchAgent({ sessionID: props.sessionID, agent: picked })
       ctx.data.session.invalidate(props.sessionID)
-      ctx.ui.toast.show({ message: `Agente: ${picked}`, variant: "success" })
+      ctx.ui.toast.show({ message: `${L("Agent", "Agente")}: ${picked}`, variant: "success" })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Agente", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("Agent", "Agente"), message: errorMessage(error), variant: "error" })
     }
   }
 
   const switchVariant = async () => {
     const list = variants()
     if (list.length === 0) {
-      ctx.ui.toast.show({ message: "Este modelo no expone variantes de reasoning", variant: "info" })
+      ctx.ui.toast.show({
+        message: L("This model exposes no reasoning variants", "Este modelo no expone variantes de reasoning"),
+        variant: "info",
+      })
       return
     }
     const picked = await ctx.ui.dialog.select<string>({
-      title: "Variante / Reasoning del modelo",
+      title: L("Model reasoning / variant", "Variante / Reasoning del modelo"),
       current: currentVariant() ?? "__default__",
       options: [
-        { title: "Default (del modelo)", value: "__default__" },
+        { title: L("Default (model)", "Default (del modelo)"), value: "__default__" },
         ...list.map((v) => ({ title: v, value: v })),
       ],
     })
@@ -152,71 +166,23 @@ export function ContextBar(props: { context: Plugin.Context; rpc: TuiPlusClient;
     if (ok) ctx.ui.toast.show({ message: `Reasoning: ${picked === "__default__" ? "default" : picked}`, variant: "success" })
   }
 
-  const openModels = async () => {
-    if (hasCommand("model.list")) {
-      ctx.keymap.dispatch("model.list")
-      return
-    }
-    try {
-      await ctx.data.location.model.sync(location())
-      const models = (ctx.data.location.model.list(location()) ?? []).filter((model: any) => model.enabled !== false)
-      const picked = await ctx.ui.dialog.select<{ id: string; providerID: string }>({
-        title: "Modelos",
-        options: models.map((model: any) => ({
-          title: `${model.providerID}/${model.modelID}`,
-          value: { id: model.modelID, providerID: model.providerID },
-          description: model.name,
-          category: model.providerID,
-        })),
-        search: (text, options) => {
-          const needle = text.toLowerCase()
-          return options.filter((option) => option.title.toLowerCase().includes(needle))
-        },
-      })
-      if (!picked) return
-      await ctx.client.session.switchModel({ sessionID: props.sessionID, model: picked })
-      ctx.ui.toast.show({ message: "Modelo cambiado", variant: "success" })
-    } catch (error) {
-      ctx.ui.toast.show({ title: "Modelos", message: errorMessage(error), variant: "error" })
-    }
-  }
-
-  const openSettings = () => {
-    if (hasCommand("opencode.settings")) ctx.keymap.dispatch("opencode.settings")
-    else ctx.ui.toast.show({ message: "Ajustes: pulsa Ctrl+P y elige Open settings", variant: "info" })
-  }
-
-  const openPlan = () => {
-    void openPlanPopup(ctx, props.rpc, props.sessionID, root())
-  }
-
-  const openCompact = () => {
-    void openCompactionMenu(ctx, props.rpc, props.sessionID, (updated) => setCompCfg(updated))
-  }
-
-  const openPrompts = () => {
-    void openPromptsDialog(ctx, props.rpc, props.sessionID)
-  }
-
-  const newSession = async () => {
-    try {
-      const directory = root()
-      const created: any = await ctx.client.session.create(directory ? { location: { directory } } : {})
-      if (created?.id) openSession(ctx, String(created.id))
-    } catch (error) {
-      ctx.ui.toast.show({ title: "Nueva sesión", message: errorMessage(error), variant: "error" })
-    }
-  }
+  const openModels = () => openModelPicker(ctx, props.sessionID, root(), props.prefs.language)
+  const openSettings = () => openNativeSettings(ctx, props.prefs.language)
+  const openExtSettings = () => void openExtenderSettings(ctx, props.rpc, props.prefs, props.updatePrefs, props.sessionID)
+  const openPlan = () => void openPlanPopup(ctx, props.rpc, props.sessionID, root())
+  const openCompact = () => void openCompactionMenu(ctx, props.rpc, props.sessionID, (updated) => setCompCfg(updated))
+  const openPrompts = () => void openPromptsDialog(ctx, props.rpc, props.sessionID, props.prefs.language)
+  const newSession = () => createNewSession(ctx, root(), props.prefs.language)
 
   const rename = async () => {
     const session = ctx.data.session.get(props.sessionID) as any
-    const title = await ctx.ui.dialog.prompt({ title: "Renombrar sesión", value: session?.title ?? "" })
+    const title = await ctx.ui.dialog.prompt({ title: L("Rename session", "Renombrar sesión"), value: session?.title ?? "" })
     if (!title || !title.trim()) return
     try {
       await ctx.client.session.update({ sessionID: props.sessionID, title: title.trim() })
       ctx.data.session.invalidate(props.sessionID)
     } catch (error) {
-      ctx.ui.toast.show({ title: "Renombrar", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("Rename", "Renombrar"), message: errorMessage(error), variant: "error" })
     }
   }
 
@@ -224,26 +190,28 @@ export function ContextBar(props: { context: Plugin.Context; rpc: TuiPlusClient;
     try {
       await ctx.client.session.interrupt({ sessionID: props.sessionID })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Interrumpir", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("Interrupt", "Interrumpir"), message: errorMessage(error), variant: "error" })
     }
   }
 
   const more = async () => {
     const picked = await ctx.ui.dialog.select<string>({
-      title: "Acciones de sesión",
+      title: L("Session actions", "Acciones de sesión"),
       options: [
-        { title: "＋ Adjuntar archivo al chat…", value: "attach" },
-        { title: "⚡ Biblioteca de Prompts rápidos", value: "prompts" },
-        { title: "🗜 Compactar+ (estrategias y modo Auto)", value: "compact" },
-        { title: "📋 Ver / editar plan de la sesión", value: "plan" },
-        { title: "🤖 Cambiar agente", value: "agent" },
-        { title: "◆ Cambiar modelo", value: "models" },
-        { title: "✎ Renombrar sesión", value: "rename" },
-        { title: "+ Nueva sesión", value: "new" },
-        { title: "■ Interrumpir respuesta", value: "interrupt" },
-        { title: "⚙ Ajustes de OpenCode", value: "settings" },
+        { title: L("⚙ Extender Settings (width, language, HUD, [+])", "⚙ Configuración de Extender (ancho, idioma, HUD, [+])"), value: "extSettings" },
+        { title: L("[+] Attach file to chat…", "[+] Adjuntar archivo al chat…"), value: "attach" },
+        { title: L("⚡ Quick Prompts (18 English + AI + Online)", "⚡ Biblioteca de Prompts (18 inglés + IA + Online)"), value: "prompts" },
+        { title: L("🗜 Compact+ (strategies & Auto mode)", "🗜 Compactar+ (estrategias y modo Auto)"), value: "compact" },
+        { title: L("📋 View / edit session plan", "📋 Ver / editar plan de la sesión"), value: "plan" },
+        { title: L("🤖 Switch agent", "🤖 Cambiar agente"), value: "agent" },
+        { title: L("◆ Switch model", "◆ Cambiar modelo"), value: "models" },
+        { title: L("✎ Rename session", "✎ Renombrar sesión"), value: "rename" },
+        { title: L("+ New session", "+ Nueva sesión"), value: "new" },
+        { title: L("■ Interrupt response", "■ Interrumpir respuesta"), value: "interrupt" },
+        { title: L("⚙ OpenCode Settings", "⚙ Ajustes de OpenCode"), value: "settings" },
       ],
     })
+    if (picked === "extSettings") openExtSettings()
     if (picked === "attach") openAttach()
     if (picked === "prompts") openPrompts()
     if (picked === "compact") openCompact()
@@ -270,58 +238,58 @@ export function ContextBar(props: { context: Plugin.Context; rpc: TuiPlusClient;
     return c.muted
   }
 
-  const highCostWarning = () => {
-    const used = metrics().used
-    return used >= 150_000
-  }
+  const highCostWarning = () => props.prefs.showTokenWarning !== false && metrics().used >= 150_000
 
   return (
-    <box flexDirection="column" width="100%" paddingLeft={1} paddingRight={1} paddingBottom={1} gap={0} flexShrink={0}>
-      <box flexDirection="row" justifyContent="space-between" alignItems="center" height={1} gap={1}>
-        <box flexDirection="row" gap={1} flexShrink={1} minWidth={0}>
-          <text fg={ctxColor()} wrapMode="none" truncate>
-            {`ctx ${bar()}`}
-            <Show when={metrics().limit > 0}>
-              <span>{` ${formatTokens(metrics().used)}/${formatTokens(metrics().limit)}`}</span>
+    <Show when={props.prefs.showContextBar !== false}>
+      <box flexDirection="column" width="100%" paddingLeft={1} paddingRight={1} paddingBottom={1} gap={0} flexShrink={0}>
+        <box flexDirection="row" justifyContent="space-between" alignItems="center" height={1} gap={1}>
+          <box flexDirection="row" gap={1} flexShrink={1} minWidth={0}>
+            <text fg={ctxColor()} wrapMode="none" truncate>
+              {`ctx ${bar()}`}
+              <Show when={metrics().limit > 0}>
+                <span>{` ${formatTokens(metrics().used)}/${formatTokens(metrics().limit)}`}</span>
+              </Show>
+            </text>
+            <Show when={props.prefs.showCost !== false && metrics().cost > 0}>
+              <text fg={c.text} wrapMode="none" flexShrink={0}>
+                {`· ${formatCost(metrics().cost)}`}
+              </text>
             </Show>
-          </text>
-          <Show when={metrics().cost > 0}>
-            <text fg={c.text} wrapMode="none" flexShrink={0}>
-              {`· ${formatCost(metrics().cost)}`}
-            </text>
-          </Show>
-          <Show when={metrics().cacheHit !== undefined}>
-            <text fg={metrics().cacheHit! >= 60 ? c.success : c.warning} wrapMode="none" flexShrink={0}>
-              {`· ⚡${metrics().cacheHit}% caché`}
-            </text>
-          </Show>
-          <Show when={highCostWarning()}>
-            <text fg={c.error} wrapMode="none" flexShrink={0}>
-              {" ⚠ >150k"}
-            </text>
+            <Show when={props.prefs.showCache !== false && metrics().cacheHit !== undefined}>
+              <text fg={metrics().cacheHit! >= 60 ? c.success : c.warning} wrapMode="none" flexShrink={0}>
+                {`· ⚡${metrics().cacheHit}% ${L("cache", "caché")}`}
+              </text>
+            </Show>
+            <Show when={highCostWarning()}>
+              <text fg={c.error} wrapMode="none" flexShrink={0}>
+                {" ⚠ >150k"}
+              </text>
+            </Show>
+          </box>
+          <Show when={compCfg()}>
+            {(cfg) => (
+              <text fg={cfg().auto ? c.success : c.muted} wrapMode="none" flexShrink={0}>
+                {cfg().auto ? `AUTO ${cfg().autoTokenThreshold > 0 ? formatTokens(cfg().autoTokenThreshold) : `${cfg().autoPercentThreshold}%`}` : "AUTO OFF"}
+              </text>
+            )}
           </Show>
         </box>
-        <Show when={compCfg()}>
-          {(cfg) => (
-            <text fg={cfg().auto ? c.success : c.muted} wrapMode="none" flexShrink={0}>
-              {cfg().auto ? `AUTO ${cfg().autoTokenThreshold > 0 ? formatTokens(cfg().autoTokenThreshold) : `${cfg().autoPercentThreshold}%`}` : "AUTO OFF"}
-            </text>
-          )}
-        </Show>
-      </box>
 
-      <box flexDirection="row" flexWrap="wrap" gap={1} flexShrink={0} marginTop={0}>
-        <ActionButton theme={ctx.theme} label="＋ Archivo" variant="accent" onPress={openAttach} />
-        <ActionButton theme={ctx.theme} label={`⚡ ${currentAgentLabel()}`} onPress={() => void switchAgent()} />
-        <ActionButton theme={ctx.theme} label={`◆ ${currentModelShort()}`} onPress={() => void openModels()} />
-        <Show when={variants().length > 0}>
-          <ActionButton theme={ctx.theme} label={`◇ ${currentVariant() ?? "auto"}`} onPress={() => void switchVariant()} />
-        </Show>
-        <ActionButton theme={ctx.theme} label="Compactar+" variant="primary" onPress={openCompact} />
-        <ActionButton theme={ctx.theme} label="Plan" onPress={openPlan} />
-        <ActionButton theme={ctx.theme} label="Prompts" onPress={openPrompts} />
-        <ActionButton theme={ctx.theme} label="⋯" onPress={() => void more()} />
+        <box flexDirection="row" flexWrap="wrap" gap={1} flexShrink={0} marginTop={0}>
+          <ActionButton theme={ctx.theme} label={L("+ File", "+ Archivo")} variant="accent" onPress={openAttach} />
+          <ActionButton theme={ctx.theme} label={`⚡ ${currentAgentLabel()}`} onPress={() => void switchAgent()} />
+          <ActionButton theme={ctx.theme} label={`◆ ${currentModelShort()}`} onPress={() => void openModels()} />
+          <Show when={variants().length > 0}>
+            <ActionButton theme={ctx.theme} label={`◇ ${currentVariant() ?? "auto"}`} onPress={() => void switchVariant()} />
+          </Show>
+          <ActionButton theme={ctx.theme} label={L("Compact+", "Compactar+")} variant="primary" onPress={openCompact} />
+          <ActionButton theme={ctx.theme} label="Plan" onPress={openPlan} />
+          <ActionButton theme={ctx.theme} label="Prompts" onPress={openPrompts} />
+          <ActionButton theme={ctx.theme} label="⚙" compact onPress={openExtSettings} />
+          <ActionButton theme={ctx.theme} label="⋯" onPress={() => void more()} />
+        </box>
       </box>
-    </box>
+    </Show>
   )
 }
