@@ -40,15 +40,15 @@ export function ContextMenu(props: {
   props.context.keymap.layer(() => ({
     mode: "menu",
     commands: [
-      { bind: "escape,ctrl+c", title: "Cerrar menú", group: "TUI Plus", run: props.onClose },
-      { bind: "up,k", title: "Acción anterior", group: "TUI Plus", run: () => setIndex((i) => Math.max(0, i - 1)) },
+      { bind: "escape,ctrl+c", title: "Cerrar menú", group: "Extender", run: props.onClose },
+      { bind: "up,k", title: "Acción anterior", group: "Extender", run: () => setIndex((i) => Math.max(0, i - 1)) },
       {
         bind: "down,j",
         title: "Acción siguiente",
-        group: "TUI Plus",
+        group: "Extender",
         run: () => setIndex((i) => Math.min(props.items.length - 1, i + 1)),
       },
-      { bind: "return", title: "Ejecutar acción", group: "TUI Plus", run: () => run(props.items[index()]) },
+      { bind: "return", title: "Ejecutar acción", group: "Extender", run: () => run(props.items[index()]) },
     ],
   }))
 

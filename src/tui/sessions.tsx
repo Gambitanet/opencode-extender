@@ -1,11 +1,11 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { MouseButton } from "@opentui/core"
-import { For, Show, createMemo, createSignal } from "solid-js"
-import type { TuiPlusClient } from "../rpc.js"
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js"
+import type { ExtenderClient } from "../rpc.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openFilePicker } from "./file-picker.js"
-import { palette } from "./ui.js"
+import { palette, type SidebarNav } from "./ui.js"
 import { baseName, deferAction, errorMessage, isDoubleClick, openSession, shortText } from "./util.js"
 
 interface SessionGroup {
@@ -17,11 +17,12 @@ interface SessionGroup {
 
 export function SessionsTab(props: {
   context: Plugin.Context
-  rpc: TuiPlusClient
+  rpc: ExtenderClient
   activeSessionID: string
   root: string
   query: string
   onOpenPlan: (sessionID: string) => void
+  nav?: SidebarNav
 }) {
   const ctx = props.context
   const c = palette(ctx.theme)
@@ -72,6 +73,31 @@ export function SessionsTab(props: {
   })
 
   const isCollapsed = (key: string) => collapsed().includes(key) && !props.query.trim()
+
+  const flatSessions = createMemo(() => {
+    const out: any[] = []
+    for (const group of groups()) {
+      if (!isCollapsed(group.key)) {
+        for (const s of group.sessions) out.push(s)
+      }
+    }
+    return out
+  })
+
+  createEffect(() => {
+    const list = flatSessions()
+    props.nav?.setCount(list.length)
+    props.nav?.registerActivate((idx) => {
+      const target = list[idx]
+      if (target?.id) openSession(ctx, String(target.id))
+    })
+  })
+
+  const navSelectedID = () => {
+    if (!props.nav?.active()) return undefined
+    const target = flatSessions()[props.nav.index()]
+    return target?.id ? String(target.id) : undefined
+  }
 
   const toggleGroup = (key: string) => {
     if (props.query.trim()) return
@@ -239,6 +265,7 @@ export function SessionsTab(props: {
                     const id = String(session.id)
                     const active = () =>
                       props.activeSessionID === id || ctx.ui.tabs.list().some((tab) => tab.sessionID === id && tab.active)
+                    const navSel = () => navSelectedID() === id
                     const inTab = () => openTabsSet().has(id)
                     const busy = () => ctx.data.session.status(id) === "running"
                     return (
@@ -247,7 +274,7 @@ export function SessionsTab(props: {
                         height={1}
                         paddingLeft={2}
                         paddingRight={1}
-                        backgroundColor={active() ? c.bgActive : undefined}
+                        backgroundColor={navSel() ? c.bgActive : active() ? c.bgHigh : undefined}
                         onMouseDown={(event) => {
                           if (event.button === MouseButton.RIGHT) {
                             event.preventDefault()

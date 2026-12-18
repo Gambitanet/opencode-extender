@@ -4,7 +4,7 @@ export interface UiState {
   tab: TabID
 }
 
-export const UI_STORE_KEY = "tui-plus.ui"
+export const UI_STORE_KEY = "extender.ui"
 
 export interface TabMeta {
   id: TabID
@@ -15,11 +15,20 @@ export interface TabMeta {
   placeholder: string
 }
 
+export interface SidebarNav {
+  active: () => boolean
+  index: () => number
+  setIndex: (idx: number) => void
+  setCount: (count: number) => void
+  registerActivate: (fn: (idx: number) => void) => void
+  registerBack: (fn: () => void) => void
+}
+
 export const UI_TABS: TabMeta[] = [
   { id: "sessions", short: "Ses", label: "Sesiones", placeholder: "Buscar sesiones o proyectos…" },
-  { id: "mcp", short: "MCP", label: "MCP", placeholder: "Filtrar MCP o pulsar Buscar…" },
-  { id: "skills", short: "Skill", label: "Skills", placeholder: "Filtrar skills o pulsar Buscar…" },
-  { id: "files", short: "Arch", label: "Archivos", placeholder: "Filtrar archivos…" },
+  { id: "mcp", short: "MCP", label: "MCP", placeholder: "Buscar MCP (Intro = internet)…" },
+  { id: "skills", short: "Skills", label: "Skills", placeholder: "Buscar skill (Intro = internet)…" },
+  { id: "files", short: "Files", label: "Archivos", placeholder: "Filtrar archivos…" },
   { id: "git", short: "Git", label: "Git y Diffs", placeholder: "Filtrar cambios git…" },
   { id: "runtime", short: "Run", label: "Shells y Agentes", placeholder: "Filtrar procesos…" },
 ]

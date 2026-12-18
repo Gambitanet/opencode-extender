@@ -1,11 +1,11 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { MouseButton } from "@opentui/core"
 import { For, Show, createEffect, createMemo, createSignal, onMount } from "solid-js"
-import type { TuiPlusClient } from "../rpc.js"
+import type { ExtenderClient } from "../rpc.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openManualMcpDialog, openOnlineMcpSearch } from "./hub-dialog.js"
-import { palette } from "./ui.js"
+import { palette, type SidebarNav } from "./ui.js"
 import { errorMessage } from "./util.js"
 
 const STATUS_ICON: Record<string, string> = {
@@ -31,7 +31,13 @@ function statusLabel(raw: string): string {
   return raw
 }
 
-export function McpTab(props: { context: Plugin.Context; rpc: TuiPlusClient; root: string; query: string }) {
+export function McpTab(props: {
+  context: Plugin.Context
+  rpc: ExtenderClient
+  root: string
+  query: string
+  nav?: SidebarNav
+}) {
   const ctx = props.context
   const c = palette(ctx.theme)
   const location = createMemo(() => ({ directory: props.root }))
@@ -55,6 +61,15 @@ export function McpTab(props: { context: Plugin.Context; rpc: TuiPlusClient; roo
       if (!query) return true
       const text = `${server.name ?? ""} ${server.title ?? ""} ${statusOf(server)}`
       return text.toLowerCase().includes(query)
+    })
+  })
+
+  createEffect(() => {
+    const list = servers()
+    props.nav?.setCount(list.length)
+    props.nav?.registerActivate((idx) => {
+      const target = list[idx]
+      if (target) void toggle(target)
     })
   })
 
@@ -127,12 +142,21 @@ export function McpTab(props: { context: Plugin.Context; rpc: TuiPlusClient; roo
         <ActionButton theme={ctx.theme} label="↻" onPress={sync} />
       </box>
 
+      <Show when={props.query.trim().length > 0}>
+        <ActionButton
+          theme={ctx.theme}
+          label={`🌐 Buscar "${props.query.trim()}" en internet`}
+          variant="accent"
+          onPress={() => void openOnlineMcpSearch(ctx, props.rpc, props.root, props.query, sync, true)}
+        />
+      </Show>
+
       <Show when={servers().length === 0}>
         <EmptyState
           theme={ctx.theme}
           message={
             props.query.trim()
-              ? `Sin MCP locales para "${props.query}". Pulsa "🌐 Buscar MCP" para buscar en internet.`
+              ? `Sin MCP locales para "${props.query}". Pulsa Intro en el buscador o "🌐 Buscar MCP".`
               : "No hay servidores MCP. Pulsa 🌐 Buscar MCP para añadir desde internet."
           }
         />
@@ -140,14 +164,16 @@ export function McpTab(props: { context: Plugin.Context; rpc: TuiPlusClient; roo
 
       <box flexDirection="column" width="100%">
         <For each={servers()}>
-          {(server: any) => {
+          {(server: any, idx) => {
             const status = () => statusOf(server)
+            const navSel = () => Boolean(props.nav?.active() && props.nav.index() === idx())
             return (
               <box
                 flexDirection="row"
                 height={1}
                 paddingLeft={1}
                 paddingRight={1}
+                backgroundColor={navSel() ? c.bgActive : undefined}
                 onMouseDown={(event) => {
                   if (event.button === MouseButton.RIGHT) {
                     event.preventDefault()

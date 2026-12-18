@@ -1,13 +1,19 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { MouseButton } from "@opentui/core"
 import { For, Show, createEffect, createMemo, createSignal, onMount } from "solid-js"
-import type { GitFileEntry, GitStatusResult, TuiPlusClient } from "../rpc.js"
+import type { ExtenderClient, GitFileEntry, GitStatusResult } from "../rpc.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { openDiffViewer } from "./diff-dialog.js"
-import { palette } from "./ui.js"
+import { palette, type SidebarNav } from "./ui.js"
 import { deferAction, errorMessage, openSession } from "./util.js"
 
-export function GitTab(props: { context: Plugin.Context; rpc: TuiPlusClient; root: string; query: string }) {
+export function GitTab(props: {
+  context: Plugin.Context
+  rpc: ExtenderClient
+  root: string
+  query: string
+  nav?: SidebarNav
+}) {
   const ctx = props.context
   const c = palette(ctx.theme)
   const [status, setStatus] = createSignal<GitStatusResult>()
@@ -39,6 +45,15 @@ export function GitTab(props: { context: Plugin.Context; rpc: TuiPlusClient; roo
     const needle = props.query.trim().toLowerCase()
     if (!needle) return list
     return list.filter((entry) => entry.path.toLowerCase().includes(needle))
+  })
+
+  createEffect(() => {
+    const list = files()
+    props.nav?.setCount(list.length)
+    props.nav?.registerActivate((idx) => {
+      const target = list[idx]
+      if (target) void viewFileDiff(target)
+    })
   })
 
   const viewFileDiff = async (entry: GitFileEntry) => {
@@ -147,37 +162,41 @@ export function GitTab(props: { context: Plugin.Context; rpc: TuiPlusClient; roo
 
         <box flexDirection="column" width="100%">
           <For each={files()}>
-            {(entry) => (
-              <box
-                flexDirection="row"
-                height={1}
-                paddingLeft={1}
-                paddingRight={1}
-                onMouseDown={(event) => {
-                  if (event.button !== MouseButton.LEFT) return
-                  event.preventDefault()
-                  event.stopPropagation()
-                }}
-                onMouseUp={(event) => {
-                  if (event.button !== MouseButton.LEFT) return
-                  event.preventDefault()
-                  event.stopPropagation()
-                  deferAction(() => void viewFileDiff(entry))
-                }}
-              >
-                <text fg={badgeColor(entry)} wrapMode="none" flexShrink={0}>
-                  {`${entry.status} `}
-                </text>
-                <text fg={c.text} wrapMode="none" truncate flexGrow={1} minWidth={0}>
-                  {entry.path}
-                </text>
-                <Show when={entry.staged}>
-                  <text fg={c.info} wrapMode="none" flexShrink={0}>
-                    {" staged"}
+            {(entry, idx) => {
+              const navSel = () => Boolean(props.nav?.active() && props.nav.index() === idx())
+              return (
+                <box
+                  flexDirection="row"
+                  height={1}
+                  paddingLeft={1}
+                  paddingRight={1}
+                  backgroundColor={navSel() ? c.bgActive : undefined}
+                  onMouseDown={(event) => {
+                    if (event.button !== MouseButton.LEFT) return
+                    event.preventDefault()
+                    event.stopPropagation()
+                  }}
+                  onMouseUp={(event) => {
+                    if (event.button !== MouseButton.LEFT) return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    deferAction(() => void viewFileDiff(entry))
+                  }}
+                >
+                  <text fg={badgeColor(entry)} wrapMode="none" flexShrink={0}>
+                    {`${entry.status} `}
                   </text>
-                </Show>
-              </box>
-            )}
+                  <text fg={c.text} wrapMode="none" truncate flexGrow={1} minWidth={0}>
+                    {entry.path}
+                  </text>
+                  <Show when={entry.staged}>
+                    <text fg={c.info} wrapMode="none" flexShrink={0}>
+                      {" staged"}
+                    </text>
+                  </Show>
+                </box>
+              )
+            }}
           </For>
         </box>
 

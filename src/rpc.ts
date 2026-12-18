@@ -50,9 +50,11 @@ export interface PlanResult {
   path: string
 }
 
+export type HubSource = "skillssh" | "clawhub" | "official" | "mcpregistry" | "awesome" | "npm" | "github"
+
 export interface HubItem {
   id: string
-  source: "skillssh" | "mcpregistry" | "npm" | "github"
+  source: HubSource
   kind: "skill" | "mcp"
   title: string
   description: string
@@ -64,11 +66,23 @@ export interface HubItem {
   mcpConfig?:
     | { type: "remote"; url: string; requiresHeaders?: string[] }
     | { type: "local"; command: string[] }
-  skillMeta?: {
+  mcpRepo?: {
     owner: string
     repo: string
-    skillId: string
   }
+  skillMeta?: {
+    owner?: string
+    repo?: string
+    skillId: string
+    path?: string
+    clawhubSlug?: string
+  }
+}
+
+export interface HubSearchResult {
+  items: HubItem[]
+  warnings: string[]
+  sources: string[]
 }
 
 export interface PromptTemplate {
@@ -77,6 +91,15 @@ export interface PromptTemplate {
   category: string
   content: string
   updatedAt: number
+}
+
+export interface OnlinePromptItem {
+  id: string
+  title: string
+  category: string
+  content: string
+  source: string
+  url: string
 }
 
 export interface GitFileEntry {
@@ -95,9 +118,9 @@ export interface GitStatusResult {
   files: GitFileEntry[]
 }
 
-/** Contrato RPC unificado de opencode-tui-plus (disco, navegador global, hub online, compactación, prompts y git). */
-export const TuiPlusRpc = {
-  id: "tui-plus",
+/** Contrato RPC unificado de opencode-extender (disco, navegador global, hub online multi-fuente, compactación, prompts y git). */
+export const ExtenderRpc = {
+  id: "extender",
   methods: {
     // --- Proyecto y archivos ---
     projectCreate: { input: object({ directory: text }, ["directory"]), output: anyObj },
@@ -124,7 +147,7 @@ export const TuiPlusRpc = {
       output: anyObj,
     },
 
-    // --- Búsqueda e instalación online (Skills y MCP) ---
+    // --- Búsqueda e instalación online multi-fuente (Skills y MCP) ---
     hubSearch: {
       input: object(
         {
@@ -145,6 +168,10 @@ export const TuiPlusRpc = {
         },
         ["item", "scope"],
       ),
+      output: anyObj,
+    },
+    hubResolveMcp: {
+      input: object({ item: anyObj }, ["item"]),
       output: anyObj,
     },
     hubInstallMcp: {
@@ -196,6 +223,8 @@ export const TuiPlusRpc = {
       output: anyObj,
     },
     promptsRemove: { input: object({ id: text }, ["id"]), output: anyObj },
+    promptsMergeDefaults: { input: object({}), output: anyObj },
+    promptsSearchOnline: { input: object({ query: text, limit: number }, ["query"]), output: anyObj },
 
     // --- Git ---
     gitStatus: { input: object({ root: text }, ["root"]), output: anyObj },
@@ -206,7 +235,7 @@ export const TuiPlusRpc = {
   events: {},
 }
 
-export interface TuiPlusClient {
+export interface ExtenderClient {
   projectCreate(input: { directory: string }): Promise<{ directory: string }>
   listDir(input: { root: string; path: string }): Promise<{ entries: FsEntry[] }>
   browseDir(input: { directory: string; showHidden?: boolean }): Promise<BrowseResult>
@@ -224,12 +253,18 @@ export interface TuiPlusClient {
     description?: string
   }): Promise<{ path: string }>
 
-  hubSearch(input: { kind: "skill" | "mcp"; query: string; limit?: number }): Promise<{ items: HubItem[]; warnings: string[] }>
+  hubSearch(input: { kind: "skill" | "mcp"; query: string; limit?: number }): Promise<HubSearchResult>
   hubInstallSkill(input: {
     item: HubItem
     scope: "global" | "project"
     root: string
   }): Promise<{ ok: boolean; path?: string; message: string }>
+  hubResolveMcp(input: { item: HubItem }): Promise<{
+    ok: boolean
+    mcpConfig?: HubItem["mcpConfig"]
+    detail?: string
+    message?: string
+  }>
   hubInstallMcp(input: {
     name: string
     config: Record<string, unknown>
@@ -245,6 +280,8 @@ export interface TuiPlusClient {
   promptsList(): Promise<{ prompts: PromptTemplate[] }>
   promptsSave(input: { id?: string; title: string; category?: string; content: string }): Promise<{ prompt: PromptTemplate; prompts: PromptTemplate[] }>
   promptsRemove(input: { id: string }): Promise<{ prompts: PromptTemplate[] }>
+  promptsMergeDefaults(): Promise<{ added: number; prompts: PromptTemplate[] }>
+  promptsSearchOnline(input: { query: string; limit?: number }): Promise<{ items: OnlinePromptItem[]; warnings: string[] }>
 
   gitStatus(input: { root: string }): Promise<GitStatusResult>
   gitDiff(input: { root: string; file?: string; staged?: boolean }): Promise<{ patch: string }>
@@ -252,9 +289,12 @@ export interface TuiPlusClient {
   gitWorktree(input: { root: string; name: string }): Promise<{ directory: string; branch: string }>
 }
 
-/** Cliente tipado sobre {@link TuiPlusRpc}. */
-export function tuiPlusClient(client: any): TuiPlusClient {
-  const rpc = client.rpc(TuiPlusRpc) as Record<string, (value: unknown) => Promise<any>>
+/** Alias de compatibilidad por si algún import interno usa el nombre anterior. */
+export type TuiPlusClient = ExtenderClient
+
+/** Cliente tipado sobre {@link ExtenderRpc}. */
+export function extenderClient(client: any): ExtenderClient {
+  const rpc = client.rpc(ExtenderRpc) as Record<string, (value: unknown) => Promise<any>>
   const call = (method: string, input: object) => rpc[method].call(rpc, input)
   return {
     projectCreate: (input) => call("projectCreate", input),
@@ -274,8 +314,9 @@ export function tuiPlusClient(client: any): TuiPlusClient {
         name: input.name,
         description: input.description ?? "",
       }),
-    hubSearch: (input) => call("hubSearch", { kind: input.kind, query: input.query, limit: input.limit ?? 15 }),
+    hubSearch: (input) => call("hubSearch", { kind: input.kind, query: input.query, limit: input.limit ?? 25 }),
     hubInstallSkill: (input) => call("hubInstallSkill", { item: input.item, scope: input.scope, root: input.root ?? "" }),
+    hubResolveMcp: (input) => call("hubResolveMcp", { item: input.item }),
     hubInstallMcp: (input) =>
       call("hubInstallMcp", { name: input.name, config: input.config, scope: input.scope, root: input.root ?? "" }),
     hubRemoveMcp: (input) =>
@@ -292,6 +333,8 @@ export function tuiPlusClient(client: any): TuiPlusClient {
         content: input.content,
       }),
     promptsRemove: (input) => call("promptsRemove", input),
+    promptsMergeDefaults: () => call("promptsMergeDefaults", {}),
+    promptsSearchOnline: (input) => call("promptsSearchOnline", { query: input.query ?? "", limit: input.limit ?? 30 }),
     gitStatus: (input) => call("gitStatus", input),
     gitDiff: (input) =>
       call("gitDiff", {

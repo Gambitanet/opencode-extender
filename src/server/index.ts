@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin"
-import { TuiPlusRpc, type CompactionConfig, type CompactionStrategy, type HubItem } from "../rpc.js"
+import { ExtenderRpc, type CompactionConfig, type CompactionStrategy, type HubItem } from "../rpc.js"
 import {
   COMPACTION_STORAGE_KEY,
   compactionPromptFor,
@@ -22,11 +22,11 @@ import {
   writeTextFile,
 } from "./fs.js"
 import { gitCommit, gitDiff, gitStatus, gitWorktree } from "./git.js"
-import { hubInstallMcp, hubInstallSkill, hubRemoveMcp, hubSearch } from "./hub.js"
-import { listPrompts, removePrompt, savePrompt } from "./prompts.js"
+import { hubInstallMcp, hubInstallSkill, hubRemoveMcp, hubResolveMcp, hubSearch } from "./hub.js"
+import { listPrompts, mergeDefaultPrompts, removePrompt, savePrompt, searchOnlinePrompts } from "./prompts.js"
 
 export default Plugin.define({
-  id: "tui-plus",
+  id: "extender",
   async setup(ctx) {
     const storedCompaction = await ctx.storage.get(COMPACTION_STORAGE_KEY).catch(() => undefined)
     let compaction: CompactionConfig = normalizeCompaction({
@@ -37,7 +37,7 @@ export default Plugin.define({
     // Estrategia puntual elegida para la próxima compactación de una sesión concreta.
     const nextStrategyBySession = new Map<string, CompactionStrategy>()
 
-    const rpcRegistration = await ctx.rpc.register(TuiPlusRpc as any, {
+    const rpcRegistration = await ctx.rpc.register(ExtenderRpc as any, {
       // --- Proyecto y archivos ---
       projectCreate: async (input: { directory: string }) => createProjectDir(String(input.directory ?? "")),
       listDir: async (input: { root: string; path?: string }) => listDir(String(input.root ?? ""), String(input.path ?? "")),
@@ -61,15 +61,16 @@ export default Plugin.define({
           description: typeof input.description === "string" ? input.description : "",
         }),
 
-      // --- Hub online Skills y MCP ---
+      // --- Hub online multi-fuente (Skills y MCP) ---
       hubSearch: async (input: { kind: "skill" | "mcp"; query: string; limit?: number }) =>
-        hubSearch(input.kind === "mcp" ? "mcp" : "skill", String(input.query ?? ""), Number(input.limit ?? 15)),
+        hubSearch(input.kind === "mcp" ? "mcp" : "skill", String(input.query ?? ""), Number(input.limit ?? 25)),
       hubInstallSkill: async (input: { item: HubItem; scope: "global" | "project"; root?: string }) =>
         hubInstallSkill({
           item: input.item,
           scope: input.scope === "project" ? "project" : "global",
           root: String(input.root ?? ""),
         }),
+      hubResolveMcp: async (input: { item: HubItem }) => hubResolveMcp(input.item),
       hubInstallMcp: async (input: {
         name: string
         config: Record<string, unknown>
@@ -113,6 +114,9 @@ export default Plugin.define({
           content: String(input.content ?? ""),
         }),
       promptsRemove: async (input: { id: string }) => removePrompt(String(input.id ?? "")),
+      promptsMergeDefaults: async () => mergeDefaultPrompts(),
+      promptsSearchOnline: async (input: { query: string; limit?: number }) =>
+        searchOnlinePrompts(String(input.query ?? ""), Number(input.limit ?? 30)),
 
       // --- Git ---
       gitStatus: async (input: { root: string }) => gitStatus(String(input.root ?? "")),

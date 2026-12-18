@@ -170,30 +170,30 @@ export function openFilePicker(ctx: Plugin.Context, rpc: TuiPlusClient, options:
       priority: 65,
       commands: [
         {
-          id: "tui-plus.picker.close",
+          id: "extender.picker.close",
           title: "Cerrar navegador de archivos",
-          group: "TUI Plus",
+          group: "Extender",
           bind: "escape",
           run: () => ctx.ui.dialog.clear(),
         },
         {
-          id: "tui-plus.picker.up",
+          id: "extender.picker.up",
           title: "Subir selección",
-          group: "TUI Plus",
+          group: "Extender",
           bind: "up",
           run: () => setCursor((i) => Math.max(0, i - 1)),
         },
         {
-          id: "tui-plus.picker.down",
+          id: "extender.picker.down",
           title: "Bajar selección",
-          group: "TUI Plus",
+          group: "Extender",
           bind: "down",
           run: () => setCursor((i) => Math.min(Math.max(0, filtered().length - 1), i + 1)),
         },
         {
-          id: "tui-plus.picker.enter",
+          id: "extender.picker.enter",
           title: "Abrir carpeta o marcar archivo",
-          group: "TUI Plus",
+          group: "Extender",
           bind: "return",
           run: () => {
             const focused = ctx.renderer.currentFocusedRenderable
@@ -205,9 +205,37 @@ export function openFilePicker(ctx: Plugin.Context, rpc: TuiPlusClient, options:
           },
         },
         {
-          id: "tui-plus.picker.parent",
+          id: "extender.picker.tab",
+          title: "Cambiar foco (lista / filtro / mensaje)",
+          group: "Extender",
+          bind: "tab",
+          run: () => {
+            const focused = ctx.renderer.currentFocusedRenderable
+            if (focused === filterInput) {
+              if (!isDirMode && messageInput) messageInput.focus()
+              else filterInput?.blur()
+            } else if (focused === messageInput) {
+              messageInput?.blur()
+            } else {
+              filterInput?.focus()
+            }
+          },
+        },
+        {
+          id: "extender.picker.hidden",
+          title: "Mostrar u ocultar archivos ocultos",
+          group: "Extender",
+          bind: "ctrl+h",
+          run: () => {
+            const next = !showHidden()
+            setShowHidden(next)
+            void load(dir(), next)
+          },
+        },
+        {
+          id: "extender.picker.parent",
           title: "Subir a carpeta padre",
-          group: "TUI Plus",
+          group: "Extender",
           bind: "ctrl+u",
           run: () => {
             const p = parent()
@@ -215,9 +243,9 @@ export function openFilePicker(ctx: Plugin.Context, rpc: TuiPlusClient, options:
           },
         },
         {
-          id: "tui-plus.picker.send",
+          id: "extender.picker.send",
           title: "Enviar archivos seleccionados",
-          group: "TUI Plus",
+          group: "Extender",
           bind: "ctrl+enter,ctrl+s",
           run: () => void sendFiles(),
         },
@@ -419,8 +447,8 @@ export function openFilePicker(ctx: Plugin.Context, rpc: TuiPlusClient, options:
         <box flexDirection="row" justifyContent="space-between" alignItems="center" height={1} flexShrink={0} gap={1}>
           <text fg={c.muted} wrapMode="none" truncate flexGrow={1} minWidth={0}>
             {isDirMode
-              ? "Clic en carpeta para entrar · Confirmar elige la ruta actual"
-              : "Clic: marcar archivo / entrar en carpeta · Ctrl+S enviar · Esc cerrar (máx 20 MB)"}
+              ? "↑↓ mover · ↵ entrar · Ctrl+U subir · Confirmar elige la ruta actual"
+              : "↑↓ mover · ↵ marcar/entrar · Tab filtro/msg · Ctrl+U subir · Ctrl+H ocultos · Ctrl+S enviar · Esc"}
           </text>
           <box flexDirection="row" gap={1} flexShrink={0}>
             <ActionButton

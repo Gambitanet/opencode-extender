@@ -1,14 +1,28 @@
 {
   "schema": "https://json.schemastore.org/package.json",
-  "name": "opencode-tui-plus",
+  "name": "opencode-extender",
   "version": "1.0.0",
-  "description": "OpenCode TUI Plus: sidebar moderna con sesiones por proyecto, búsqueda online de MCP y Skills, explorador de archivos con editor, Git/Diffs, monitor de shells/subagentes, adjuntar cualquier archivo (+), prompts rápidos y Compactar Plus",
+  "description": "OpenCode Extender: suite completa para OpenCode TUI V2 — botón + dentro del chat para adjuntar archivos, sidebar amplia (Ses, MCP, Skills, Files, Git, Run), búsqueda e instalación online multi-fuente de Skills y MCP, biblioteca de Prompts y Compactar Plus",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Gambitanet/opencode-tui-plus.git"
+    "url": "https://github.com/Gambitanet/opencode-extender.git"
   },
+  "homepage": "https://github.com/Gambitanet/opencode-extender#readme",
+  "bugs": {
+    "url": "https://github.com/Gambitanet/opencode-extender/issues"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "tui",
+    "mcp",
+    "skills",
+    "ai-agent",
+    "terminal",
+    "cli"
+  ],
   "exports": {
     ".": "./src/server/index.ts",
     "./server": "./src/server/index.ts",
@@ -18,6 +32,7 @@
   "files": [
     "src",
     "README.md",
+    "DEVELOPMENT.md",
     "LICENSE",
     "install.sh",
     "install.ps1"

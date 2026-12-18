@@ -1,30 +1,36 @@
 import type { Plugin } from "@opencode/plugin/tui"
-import type { HubItem, TuiPlusClient } from "../rpc.js"
+import type { ExtenderClient, HubItem, HubSearchResult } from "../rpc.js"
 import { errorMessage } from "./util.js"
 
-/** Busca Skills en internet (skills.sh + GitHub) e instala la elegida directamente sin npx. */
+/** Busca Skills en internet (skills.sh, ClawHub, repos oficiales, GitHub y npm) e instala sin npx. */
 export async function openOnlineSkillSearch(
   ctx: Plugin.Context,
-  rpc: TuiPlusClient,
+  rpc: ExtenderClient,
   root: string,
   initialQuery = "",
   onInstalled?: () => void,
+  directSearch = false,
 ): Promise<void> {
   const query =
-    initialQuery.trim() ||
-    (await ctx.ui.dialog.prompt({
-      title: "🌐 Buscar Skills en internet",
-      description: "Busca en skills.sh y GitHub (deja 'git', 'react', 'docker', 'android', etc.)",
-      placeholder: "Ej. react, git, android, pentest, python…",
-    }))
+    directSearch || initialQuery.trim()
+      ? initialQuery.trim()
+      : await ctx.ui.dialog.prompt({
+          title: "🌐 Buscar Skills en internet",
+          description: "Fuentes: skills.sh · ClawHub · Anthropic/OpenAI/Vercel/Superpowers · GitHub · npm",
+          placeholder: "Ej. react, git, android, docker, pentest, python…",
+        })
   if (query === undefined) return
   const cleanQuery = query.trim() || "agent"
 
-  ctx.ui.toast.show({ title: "Skills online", message: `Buscando "${cleanQuery}" en internet…`, variant: "info" })
+  ctx.ui.toast.show({
+    title: "Skills online",
+    message: `Buscando "${cleanQuery}" en 5 fuentes…`,
+    variant: "info",
+  })
 
-  let result: { items: HubItem[]; warnings: string[] }
+  let result: HubSearchResult
   try {
-    result = await rpc.hubSearch({ kind: "skill", query: cleanQuery, limit: 15 })
+    result = await rpc.hubSearch({ kind: "skill", query: cleanQuery, limit: 25 })
   } catch (error) {
     ctx.ui.toast.show({ title: "Error de búsqueda", message: errorMessage(error), variant: "error" })
     return
@@ -39,9 +45,10 @@ export async function openOnlineSkillSearch(
   }
 
   const byId = new Map(result.items.map((item) => [item.id, item]))
+  const srcLabel = result.sources.length ? ` · ${result.sources.join(", ")}` : ""
   const picked = await ctx.ui.dialog.select<string>({
-    title: `🌐 Skills encontradas (${result.items.length}) · "${cleanQuery}"`,
-    placeholder: "Filtra resultados… Enter para instalar",
+    title: `🌐 Skills (${result.items.length}) · "${cleanQuery}"${srcLabel}`,
+    placeholder: "Filtra resultados… ↑↓ mover · Enter instalar · Ctrl+D detalles · Esc salir",
     options: result.items.map((item) => ({
       title: `[${item.source}] ${item.title}`,
       value: item.id,
@@ -52,7 +59,10 @@ export async function openOnlineSkillSearch(
       const needle = text.trim().toLowerCase()
       if (!needle) return opts
       return opts.filter(
-        (opt) => opt.title.toLowerCase().includes(needle) || (opt.description ?? "").toLowerCase().includes(needle),
+        (opt) =>
+          opt.title.toLowerCase().includes(needle) ||
+          (opt.description ?? "").toLowerCase().includes(needle) ||
+          (opt.category ?? "").toLowerCase().includes(needle),
       )
     },
     actions: [
@@ -104,33 +114,35 @@ export async function openOnlineSkillSearch(
   }
 }
 
-/** Busca servidores MCP en internet (Registro oficial MCP + npm) y los añade a OpenCode. */
+/** Busca servidores MCP en internet (Registro Oficial MCP, Oficiales, npm, GitHub y Awesome MCP +5k) e instala en 1 clic. */
 export async function openOnlineMcpSearch(
   ctx: Plugin.Context,
-  rpc: TuiPlusClient,
+  rpc: ExtenderClient,
   root: string,
   initialQuery = "",
   onInstalled?: () => void,
+  directSearch = false,
 ): Promise<void> {
   const query =
-    initialQuery.trim() ||
-    (await ctx.ui.dialog.prompt({
-      title: "🌐 Buscar servidores MCP en internet",
-      description: "Busca en el Registro Oficial MCP (modelcontextprotocol.io) y npm",
-      placeholder: "Ej. github, postgres, notion, stripe, slack, browser…",
-    }))
+    directSearch || initialQuery.trim()
+      ? initialQuery.trim()
+      : await ctx.ui.dialog.prompt({
+          title: "🌐 Buscar servidores MCP en internet",
+          description: "Fuentes: Registro Oficial MCP · Oficiales · npm · GitHub · Awesome MCP (+5.000)",
+          placeholder: "Ej. github, postgres, notion, stripe, slack, browser, docker…",
+        })
   if (query === undefined) return
   const cleanQuery = query.trim()
 
   ctx.ui.toast.show({
     title: "MCP online",
-    message: cleanQuery ? `Buscando MCP "${cleanQuery}"…` : "Cargando registro oficial de MCP…",
+    message: cleanQuery ? `Buscando MCP "${cleanQuery}" en 5 fuentes…` : "Cargando servidores MCP desde 5 fuentes…",
     variant: "info",
   })
 
-  let result: { items: HubItem[]; warnings: string[] }
+  let result: HubSearchResult
   try {
-    result = await rpc.hubSearch({ kind: "mcp", query: cleanQuery, limit: 15 })
+    result = await rpc.hubSearch({ kind: "mcp", query: cleanQuery, limit: 25 })
   } catch (error) {
     ctx.ui.toast.show({ title: "Error de búsqueda MCP", message: errorMessage(error), variant: "error" })
     return
@@ -145,20 +157,31 @@ export async function openOnlineMcpSearch(
   }
 
   const byId = new Map(result.items.map((item) => [item.id, item]))
+  const srcLabel = result.sources.length ? ` · ${result.sources.join(", ")}` : ""
   const picked = await ctx.ui.dialog.select<string>({
-    title: `🌐 Servidores MCP (${result.items.length})${cleanQuery ? ` · "${cleanQuery}"` : ""}`,
-    placeholder: "Filtra resultados… Enter para instalar",
+    title: `🌐 MCP (${result.items.length})${cleanQuery ? ` · "${cleanQuery}"` : ""}${srcLabel}`,
+    placeholder: "Filtra resultados… ↑↓ mover · Enter instalar · Ctrl+D detalles · Esc salir",
     options: result.items.map((item) => ({
-      title: `${item.compatible ? "＋" : "!"} [${item.source}] ${item.title}`,
+      title: `${item.compatible ? "+" : "!"} [${item.source}] ${item.title}`,
       value: item.id,
       description: `${item.description}${item.detail ? ` · ${item.detail}` : ""}`,
-      category: item.mcpConfig?.type === "remote" ? "REMOTO" : item.mcpConfig?.type === "local" ? "LOCAL" : "MANUAL",
+      category:
+        item.mcpConfig?.type === "remote"
+          ? "REMOTO"
+          : item.mcpConfig?.type === "local"
+            ? "LOCAL"
+            : item.mcpRepo
+              ? "GITHUB / AUTO"
+              : "MANUAL",
     })),
     search: (text, opts) => {
       const needle = text.trim().toLowerCase()
       if (!needle) return opts
       return opts.filter(
-        (opt) => opt.title.toLowerCase().includes(needle) || (opt.description ?? "").toLowerCase().includes(needle),
+        (opt) =>
+          opt.title.toLowerCase().includes(needle) ||
+          (opt.description ?? "").toLowerCase().includes(needle) ||
+          (opt.category ?? "").toLowerCase().includes(needle),
       )
     },
     actions: [
@@ -170,7 +193,7 @@ export async function openOnlineMcpSearch(
           if (item) {
             void ctx.ui.dialog.alert({
               title: item.title,
-              message: `${item.description}\n\nTipo: ${item.detail ?? "-"}\nRef: ${item.ref}\nWeb: ${item.url}`,
+              message: `${item.description}\n\nFuente: ${item.source}\nTipo: ${item.detail ?? "-"}\nRef: ${item.ref}\nWeb: ${item.url}`,
             })
           }
         },
@@ -181,7 +204,37 @@ export async function openOnlineMcpSearch(
 
   const item = byId.get(picked)
   if (!item) return
-  if (!item.compatible || !item.mcpConfig) {
+
+  // Si viene de GitHub o Awesome MCP, resolvemos automáticamente server.json / package.json / pyproject.toml
+  let resolvedConfig: HubItem["mcpConfig"] = item.mcpConfig
+  if (!resolvedConfig && item.mcpRepo) {
+    ctx.ui.toast.show({
+      title: "MCP",
+      message: `Inspeccionando ${item.mcpRepo.owner}/${item.mcpRepo.repo}…`,
+      variant: "info",
+    })
+    const resolved = await rpc
+      .hubResolveMcp({ item })
+      .catch((): { ok: boolean; mcpConfig?: HubItem["mcpConfig"]; message?: string } => ({
+        ok: false,
+        message: "No se pudo inspeccionar el repositorio",
+      }))
+    if (resolved.ok && resolved.mcpConfig) {
+      resolvedConfig = resolved.mcpConfig
+    } else {
+      const manual = await ctx.ui.dialog.confirm({
+        title: "Configuración manual",
+        message: `${resolved.message ?? "No se encontró un paquete npm/pypi o endpoint remoto estándar."}\n\n¿Quieres introducir la URL o comando manualmente ahora?`,
+        label: { confirm: "Configurar manual", cancel: "Cancelar" },
+      })
+      if (manual) {
+        await openManualMcpDialog(ctx, rpc, root, onInstalled, item.title)
+      }
+      return
+    }
+  }
+
+  if (!resolvedConfig) {
     await ctx.ui.dialog.alert({
       title: "Configuración manual requerida",
       message: `${item.title} no publica URL remota ni paquete npm/pypi estándar.\nRevisa la documentación en:\n${item.url}`,
@@ -200,9 +253,9 @@ export async function openOnlineMcpSearch(
   if (!scope) return
 
   const mcpConfig: Record<string, unknown> =
-    item.mcpConfig.type === "remote"
-      ? { type: "remote", url: item.mcpConfig.url }
-      : { type: "local", command: item.mcpConfig.command }
+    resolvedConfig.type === "remote"
+      ? { type: "remote", url: resolvedConfig.url }
+      : { type: "local", command: resolvedConfig.command }
 
   try {
     const saved = await rpc.hubInstallMcp({
@@ -215,7 +268,6 @@ export async function openOnlineMcpSearch(
       ctx.ui.toast.show({ title: "MCP", message: saved.message, variant: "error" })
       return
     }
-    // También lo registramos en caliente si la API experimental está disponible.
     if (root) {
       await ctx.client.experimental.mcp
         .add({ server: saved.name, location: { directory: root }, config: mcpConfig as any })
@@ -226,7 +278,7 @@ export async function openOnlineMcpSearch(
     onInstalled?.()
     ctx.ui.toast.show({
       title: "MCP instalado ✓",
-      message: `${saved.message}${item.mcpConfig.type === "remote" && item.mcpConfig.requiresHeaders?.length ? ` (requiere ${item.mcpConfig.requiresHeaders.join(", ")})` : ""}`,
+      message: `${saved.message}${resolvedConfig.type === "remote" && resolvedConfig.requiresHeaders?.length ? ` (requiere ${resolvedConfig.requiresHeaders.join(", ")})` : ""}`,
       variant: "success",
       duration: 6000,
     })
@@ -238,12 +290,14 @@ export async function openOnlineMcpSearch(
 /** Permite añadir manualmente un MCP por URL remota o comando local. */
 export async function openManualMcpDialog(
   ctx: Plugin.Context,
-  rpc: TuiPlusClient,
+  rpc: ExtenderClient,
   root: string,
   onInstalled?: () => void,
+  defaultName = "",
 ): Promise<void> {
   const name = await ctx.ui.dialog.prompt({
     title: "Nuevo MCP manual · nombre",
+    value: defaultName,
     placeholder: "mi-servidor-mcp",
   })
   if (!name || !name.trim()) return

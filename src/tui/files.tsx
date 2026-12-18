@@ -1,11 +1,11 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { MouseButton } from "@opentui/core"
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
-import type { FsEntry, TuiPlusClient } from "../rpc.js"
+import type { ExtenderClient, FsEntry } from "../rpc.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openEditor } from "./editor-dialog.js"
-import { palette } from "./ui.js"
+import { palette, type SidebarNav } from "./ui.js"
 import {
   currentSessionID,
   deferAction,
@@ -22,7 +22,13 @@ interface FileRow {
   depth: number
 }
 
-export function FilesTab(props: { context: Plugin.Context; rpc: TuiPlusClient; root: string; query: string }) {
+export function FilesTab(props: {
+  context: Plugin.Context
+  rpc: ExtenderClient
+  root: string
+  query: string
+  nav?: SidebarNav
+}) {
   const ctx = props.context
   const c = palette(ctx.theme)
   const [entries, setEntries] = createSignal<Record<string, FsEntry[]>>({})
@@ -97,6 +103,26 @@ export function FilesTab(props: { context: Plugin.Context; rpc: TuiPlusClient; r
     }
     walk("", 0)
     return output
+  })
+
+  createEffect(() => {
+    const list = rows()
+    props.nav?.setCount(list.length)
+    props.nav?.registerActivate((idx) => {
+      const target = list[idx]?.entry
+      if (!target) return
+      setSelected(target.path)
+      if (target.type === "directory") toggleDir(target.path)
+      else void openFile(target)
+    })
+    props.nav?.registerBack(() => {
+      const current = list[props.nav?.index() ?? 0]?.entry
+      if (!current) return
+      const dir = current.type === "directory" && expanded().includes(current.path) ? current.path : parentOf(current.path)
+      if (dir && expanded().includes(dir)) {
+        setExpanded((exp) => exp.filter((p) => p !== dir))
+      }
+    })
   })
 
   const openFile = async (entry: FsEntry) => {
@@ -269,16 +295,17 @@ export function FilesTab(props: { context: Plugin.Context; rpc: TuiPlusClient; r
 
       <box flexDirection="column" width="100%">
         <For each={rows()}>
-          {(row) => {
+          {(row, idx) => {
             const entry = () => row.entry
             const isOpen = () => expanded().includes(row.entry.path)
+            const navSel = () => Boolean(props.nav?.active() && props.nav.index() === idx())
             return (
               <box
                 flexDirection="row"
                 height={1}
                 paddingLeft={1 + row.depth}
                 paddingRight={1}
-                backgroundColor={selected() === row.entry.path ? c.bgHigh : undefined}
+                backgroundColor={navSel() ? c.bgActive : selected() === row.entry.path ? c.bgHigh : undefined}
                 onMouseDown={(event) => {
                   if (event.button === MouseButton.RIGHT) {
                     event.preventDefault()

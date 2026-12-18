@@ -1,65 +1,79 @@
-# opencode-tui-plus
+# opencode-extender
 
-Plugin completo para **OpenCode TUI V2** que transforma la terminal en un entorno moderno, rápido y ahorrador de tokens:
+Suite completa de extensión para **OpenCode TUI V2** pensada para trabajar más rápido, con teclado o ratón, y gastando mucho menos en tokens:
 
-- **Sesiones en pestañas horizontales arriba** + sidebar derecha limpia con márgenes reales y 6 pestañas en una sola fila: **Sesiones**, **MCP**, **Skills**, **Archivos**, **Git** y **Run (Shells / Subagentes)**.
-- **Botón `＋` directo en la caja de texto del chat**: abre un popup **Navegador de Archivos** completo para enviar cualquier archivo (imágenes, PDF, código, JSON, audio, binarios, hasta 20 MB, selección múltiple) a cualquier modelo (OpenRouter, Arena, Anthropic, OpenAI, Gemini, etc.).
-- **Búsqueda e instalación online de Skills y MCP sin dependencias externas** (sin `npx`):
-  - **Skills**: busca en [skills.sh](https://skills.sh) y GitHub y descarga la skill directamente en global o proyecto.
-  - **MCP**: busca en el [Registro Oficial MCP](https://registry.modelcontextprotocol.io) y npm (remotos y locales) e instala en caliente + guarda en `opencode.json`.
-- **Compactar Plus (ahorro máximo de dinero)**:
-  - 4 estrategias recomendadas (**Ahorro máximo**, **Equilibrado**, **Podar salidas pesadas** y **Micro-resumen extremo**).
-  - Pre-poda automática de salidas largas de herramientas viejas antes de compactar (~50-70% menos tokens en la compactación).
-  - **Modo Auto configurable** (umbral absoluto recomendado **150k tokens** para evitar la tarifa 2x por encima de 200k en muchos modelos, + umbral por % + uso opcional de `small_model`).
-- **Barra HUD sobre el chat**: barra de contexto, coste en tiempo real (`$`), hit-rate del prompt cache (`⚡% caché`), alerta `⚠ >150k`, y chips rápidos para **＋ Archivo**, **Agente**, **Modelo**, **Variante/Reasoning**, **Compactar+**, **Plan**, **Prompts** y **⋯**.
-- **Pestaña Git y Diffs**: rama actual, archivos modificados/staged/untracked, visor de diff coloreado en popup, commit rápido y creación de Git Worktrees con sesión nueva.
-- **Biblioteca de Prompts rápidos**: plantillas reutilizables con buscador, envío en 1 clic, creación y edición en el editor interno.
-- **Monitor de Shells y Subagentes (`Run`)**: inspecciona salida de shells en segundo plano, salta a subagentes hijos o detén procesos al instante.
+- **Botón `[+]` dentro del propio cuadro de texto del chat**: abre un popup **Navegador de Archivos** completo para enviar cualquier archivo (imágenes, PDF, código, JSON, audio, binarios, hasta 20 MB, selección múltiple) a cualquier modelo (OpenRouter, Arena, Anthropic, OpenAI, Gemini, etc.).
+- **Sidebar amplia, adaptable y 100% navegable con teclado** (`Alt+S`, `↑↓`, `←→`, `↵`, `/`, `Esc`) + pestañas de sesión horizontales arriba + 6 pestañas en una sola fila: **Ses**, **MCP**, **Skills**, **Files**, **Git** y **Run**.
+- **Buscador inteligente con `Intro` → internet** y **búsqueda multi-fuente sin depender de `npx`**:
+  - **Skills (5 fuentes)**: `skills.sh`, **ClawHub**, repos oficiales curados (**Anthropic**, **OpenAI**, **Vercel**, **Superpowers**, **Composio**), **GitHub** (`topic:agent-skills`) y **npm**.
+  - **MCP (5 fuentes)**: **Registro Oficial MCP**, servidores **Oficiales** (`filesystem`, `git`, `fetch`, `playwright`, `context7`, `memory`, `postgres`, etc.), **npm**, **GitHub** (`topic:mcp-server`) y **Awesome MCP (+5.000 servidores)** con autodetección de `server.json` / `package.json` / `pyproject.toml`.
+- **Biblioteca de Prompts con IA y búsqueda online** (`Alt+P` / `/prompts`):
+  - **18 plantillas profesionales** integradas (Git, Calidad, Debug, Seguridad, Rendimiento, SQL, Backend, Frontend, Arquitectura, DevOps, Docs).
+  - **`✨ Crear prompt con IA`** (`Ctrl+G`): describe qué necesitas y el modelo activo redacta y guarda automáticamente la plantilla lista para usar.
+  - **`🌐 Buscar prompts online`** (`Ctrl+O`): busca e importa plantillas de `awesome-chatgpt-prompts`.
+- **Compactar Plus (máximo ahorro de tokens y dinero)**:
+  - 4 estrategias (`Ahorro máximo`, `Equilibrado`, `Podar salidas pesadas`, `Micro-resumen extremo`) + pre-poda automática de salidas largas antiguas.
+  - **Modo Auto configurable** (umbral recomendado **150k tokens** para evitar la tarifa 2x >200k, umbral por % y uso opcional de `small_model`).
+- **Barra HUD sobre el chat**: contexto, coste (`$`), hit-rate del prompt cache (`⚡% caché`), alerta `⚠ >150k`, y accesos rápidos de **Agente**, **Modelo**, **Reasoning**, **Compactar+**, **Plan**, **Prompts** y **⋯**.
+- **Pestaña `Git` y Diffs**: rama, archivos modificados/staged/untracked, visor de diff coloreado en popup, commit rápido y creación de **Git Worktrees** con sesión nueva.
+- **Pestaña `Run`**: monitor de **Subagentes**, **Shells en segundo plano** (visor de salida en 1 clic) y **Jobs activos**.
 
 ---
 
-## Instalación rápida
+## Instalación en 1 comando
 
-### Linux / macOS (`curl`)
+### Linux / macOS / WSL / BSD / Termux (`curl`)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Gambitanet/opencode-tui-plus/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Gambitanet/opencode-extender/main/install.sh | bash
 ```
 
 ### Linux / macOS (`wget`)
 
 ```bash
-wget -qO- https://raw.githubusercontent.com/Gambitanet/opencode-tui-plus/main/install.sh | bash
+wget -qO- https://raw.githubusercontent.com/Gambitanet/opencode-extender/main/install.sh | bash
 ```
 
-### Windows (PowerShell)
+### Windows (PowerShell 5.1 / 7+)
 
 ```powershell
-irm https://raw.githubusercontent.com/Gambitanet/opencode-tui-plus/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/Gambitanet/opencode-extender/main/install.ps1 | iex
+```
+
+### Windows (CMD clásico)
+
+```cmd
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Gambitanet/opencode-extender/main/install.ps1 | iex"
 ```
 
 ### Actualizar o desinstalar
 
 ```bash
-# Actualizar
-curl -fsSL https://raw.githubusercontent.com/Gambitanet/opencode-tui-plus/main/install.sh | bash -s -- --update
+# Linux / macOS: actualizar
+curl -fsSL https://raw.githubusercontent.com/Gambitanet/opencode-extender/main/install.sh | bash -s -- --update
 
-# Desinstalar
-curl -fsSL https://raw.githubusercontent.com/Gambitanet/opencode-tui-plus/main/install.sh | bash -s -- --uninstall
+# Linux / macOS: desinstalar
+curl -fsSL https://raw.githubusercontent.com/Gambitanet/opencode-extender/main/install.sh | bash -s -- --uninstall
+```
+
+```powershell
+# Windows: desinstalar
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Gambitanet/opencode-extender/main/install.ps1))) -Uninstall
 ```
 
 ### Instalación manual (Git)
 
 ```bash
-git clone https://github.com/Gambitanet/opencode-tui-plus.git ~/.config/opencode/plugins/opencode-tui-plus
+git clone https://github.com/Gambitanet/opencode-extender.git ~/.config/opencode/plugins/opencode-extender
 ```
 
-Añade la entrada en `~/.config/opencode/opencode.json` dentro de `"plugins"`:
+Añade en `~/.config/opencode/opencode.json` dentro de `"plugins"`:
 
 ```json
 {
-  "package": "~/.config/opencode/plugins/opencode-tui-plus",
+  "package": "~/.config/opencode/plugins/opencode-extender",
   "options": {
+    "sidebarWidth": 56,
     "compaction": {
       "strategy": "economy",
       "auto": true,
@@ -72,7 +86,7 @@ Añade la entrada en `~/.config/opencode/opencode.json` dentro de `"plugins"`:
 }
 ```
 
-Y en `~/.config/opencode/cli.json` (para sesiones en pestañas horizontales arriba + ratón):
+Y en `~/.config/opencode/cli.json` (pestañas horizontales arriba + ratón):
 
 ```json
 {
@@ -82,47 +96,35 @@ Y en `~/.config/opencode/cli.json` (para sesiones en pestañas horizontales arri
     "mode": "on",
     "scope": "global",
     "indicators": "status"
-  },
-  "keybinds": {
-    "session.tab.next": "ctrl+tab,alt+down",
-    "session.tab.previous": "ctrl+shift+tab,alt+up"
   }
 }
 ```
 
-Ejecuta `/reload` en OpenCode o abre una nueva terminal.
+Abre OpenCode o ejecuta `/reload` en una sesión activa.
 
 ---
 
-## Atajos de teclado y comandos
+## Navegación completa por teclado
 
 | Atajo / Slash | Acción |
 | --- | --- |
-| `Alt+1` .. `Alt+6` | Cambiar pestaña de la sidebar (`Ses`, `MCP`, `Skill`, `Arch`, `Git`, `Run`) |
-| `Alt+A` / `/attach` | Abrir el popup **Navegador de Archivos (`＋`)** y enviar archivos al chat |
-| `Alt+P` / `/prompts` | Abrir la **Biblioteca de Prompts rápidos** |
-| `/compact-plus` | Abrir el menú **Compactar+** y configurar el modo Auto |
-| `/hub-skills [consulta]` | Buscar e instalar Skills desde internet |
-| `/hub-mcp [consulta]` | Buscar e instalar servidores MCP desde internet |
+| `Alt+1` .. `Alt+6` | Cambiar pestaña sidebar (`Ses`, `MCP`, `Skills`, `Files`, `Git`, `Run`) y enfocar teclado |
+| `Alt+S` | Entrar en modo teclado de la sidebar (`↑↓`/`jk` mover · `↵` abrir · `←→`/`hl` pestaña · `Backspace` plegar/subir · `/` buscar · `o` buscar online · `Esc` volver al chat) |
+| `Alt+/` | Enfocar el buscador de la sidebar (pulsar `Intro` en `Skills` o `MCP` busca directamente en internet) |
+| `Alt+A` / `/attach` | Abrir el popup **Navegador de Archivos (`[+]`)** (`↑↓` mover · `↵` entrar/marcar · `Tab` filtro/mensaje · `Ctrl+U` subir · `Ctrl+H` ocultos · `Ctrl+S` enviar) |
+| `Alt+P` / `/prompts` | Abrir **Prompts rápidos** (`↑↓` · `↵` enviar · `Ctrl+G` crear con IA · `Ctrl+O` buscar online · `Ctrl+E` editar · `Ctrl+D` borrar) |
+| `Alt+C` / `/compact-plus` | Abrir **Compactar+** y configurar el modo Auto |
+| `/hub-skills [consulta]` | Buscar e instalar Skills en 5 fuentes online |
+| `/hub-mcp [consulta]` | Buscar e instalar servidores MCP en 5 fuentes online |
 | `/plan-view` | Ver o editar el plan de la sesión actual |
-| `Ctrl+X B` | Mostrar / ocultar la sidebar |
 | `Ctrl+Tab` / `Alt+↓` | Siguiente pestaña de sesión |
 | `Ctrl+Shift+Tab` / `Alt+↑` | Pestaña anterior de sesión |
 
 ---
 
-## Por qué Compactar Plus ahorra dinero
-
-1. **Prompt caching estable**: entre compactaciones el prefijo de la conversación no se muta, logrando hit-rates del 85%-99% de `cache_read` (~90% más barato que `input` normal).
-2. **Umbral inteligente antes de 200k tokens (150k por defecto)**: muchos modelos/proveedores duplican el precio por token a partir de 200k tokens de contexto. Auto-compactar a 150k evita ese salto de tarifa.
-3. **Pre-poda en compactación**: al compactar, se recortan primero las salidas largas de herramientas antiguas (`read`/`shell`/`grep`), reduciendo drásticamente el coste de la propia llamada de compactación.
-4. **Compresión densa (~5-10%)** en lugar de arrastrar 50% de historial inflado: reduce el coste de cada turno posterior y duplica el tiempo hasta la siguiente compactación.
-
----
-
 ## Desarrollo
 
-Ver [`DEVELOPMENT.md`](./DEVELOPMENT.md) para arquitectura, convenciones de OpenTUI y comandos de verificación.
+Consulta [`DEVELOPMENT.md`](./DEVELOPMENT.md) para ver el mapa de archivos, las reglas de OpenTUI y los comandos de verificación.
 
 ## Licencia
 

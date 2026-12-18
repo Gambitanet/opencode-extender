@@ -18,9 +18,9 @@ export function openDiffViewer(ctx: Plugin.Context, title: string, patch: string
       priority: 60,
       commands: [
         {
-          id: "tui-plus.diff.close",
+          id: "extender.diff.close",
           title: "Cerrar visor diff",
-          group: "TUI Plus",
+          group: "Extender",
           bind: "escape,q",
           run: () => ctx.ui.dialog.clear(),
         },

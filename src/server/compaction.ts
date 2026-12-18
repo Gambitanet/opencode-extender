@@ -3,7 +3,7 @@ import { join } from "node:path"
 import type { CompactionConfig, CompactionStrategy } from "../rpc.js"
 import { configDir, jsonSafe } from "./fs.js"
 
-export const COMPACTION_STORAGE_KEY = "tui-plus.compaction"
+export const COMPACTION_STORAGE_KEY = "extender.compaction"
 
 export const DEFAULT_COMPACTION: CompactionConfig = {
   strategy: "economy",

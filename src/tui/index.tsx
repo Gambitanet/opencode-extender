@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin/tui"
-import { tuiPlusClient } from "../rpc.js"
+import { extenderClient } from "../rpc.js"
 import { openCompactionMenu } from "./compaction.js"
 import { ContextBar } from "./context-bar.js"
 import { openFilePicker } from "./file-picker.js"
@@ -12,15 +12,27 @@ import { UI_STORE_KEY, UI_TABS, type UiState } from "./ui.js"
 import { currentSessionID, errorMessage, formatTokens, openSession, sessionRoot } from "./util.js"
 
 export default Plugin.define({
-  id: "tui-plus.tui",
+  id: "extender.tui",
   setup(context) {
-    const rpc = tuiPlusClient(context.client)
+    const rpc = extenderClient(context.client)
     const [ui, updateUi] = context.storage.store<UiState>(UI_STORE_KEY, { initial: { tab: "sessions" } })
 
-    const showTab = (tab: UiState["tab"]) => {
+    let focusSidebarFn: () => void = () => undefined
+    let focusSearchFn: () => void = () => undefined
+    const focusControl = {
+      registerFocus: (fn: () => void) => {
+        focusSidebarFn = fn
+      },
+      registerSearch: (fn: () => void) => {
+        focusSearchFn = fn
+      },
+    }
+
+    const showTab = (tab: UiState["tab"], focus = false) => {
       void updateUi((draft) => {
         draft.tab = tab
       }).catch(() => undefined)
+      if (focus) setTimeout(() => focusSidebarFn(), 20)
     }
 
     const newSession = async () => {
@@ -115,9 +127,9 @@ export default Plugin.define({
       priority: 5,
       commands: [
         {
-          id: "tui-plus.attach",
-          title: "TUI Plus: adjuntar archivo al chat (+)",
-          group: "TUI Plus",
+          id: "extender.attach",
+          title: "Extender: adjuntar archivo al chat (+)",
+          group: "Extender",
           bind: "alt+a",
           palette: true,
           slash: { name: "attach", aliases: ["archivo", "subir"] },
@@ -125,18 +137,19 @@ export default Plugin.define({
           run: openAttach,
         },
         {
-          id: "tui-plus.prompts",
-          title: "TUI Plus: biblioteca de prompts rápidos",
-          group: "TUI Plus",
+          id: "extender.prompts",
+          title: "Extender: biblioteca de prompts rápidos (con IA y online)",
+          group: "Extender",
           bind: "alt+p",
           palette: true,
           slash: { name: "prompts", aliases: ["plantillas"] },
           run: () => void openPromptsDialog(context, rpc),
         },
         {
-          id: "tui-plus.compact-plus",
-          title: "TUI Plus: Compactar+ (ahorro de tokens y modo Auto)",
-          group: "TUI Plus",
+          id: "extender.compact-plus",
+          title: "Extender: Compactar+ (ahorro de tokens y modo Auto)",
+          group: "Extender",
+          bind: "alt+c",
           palette: true,
           slash: { name: "compact-plus" },
           enabled: () => !!currentSessionID(context),
@@ -146,25 +159,43 @@ export default Plugin.define({
           },
         },
         {
-          id: "tui-plus.hub-skills",
-          title: "TUI Plus: buscar e instalar Skills en internet",
-          group: "TUI Plus",
+          id: "extender.sidebar.focus",
+          title: "Extender: enfocar sidebar para navegar con teclado",
+          group: "Extender",
+          bind: "alt+s",
+          palette: true,
+          run: () => focusSidebarFn(),
+        },
+        {
+          id: "extender.sidebar.search-focus",
+          title: "Extender: enfocar buscador de la sidebar",
+          group: "Extender",
+          bind: "alt+/",
+          palette: true,
+          run: () => focusSearchFn(),
+        },
+        {
+          id: "extender.hub-skills",
+          title: "Extender: buscar e instalar Skills en internet",
+          group: "Extender",
           palette: true,
           slash: { name: "hub-skills", arguments: true },
-          run: (input?: string) => void openOnlineSkillSearch(context, rpc, sessionRoot(context, currentSessionID(context)), input ?? ""),
+          run: (input?: string) =>
+            void openOnlineSkillSearch(context, rpc, sessionRoot(context, currentSessionID(context)), input ?? "", undefined, Boolean(input?.trim())),
         },
         {
-          id: "tui-plus.hub-mcp",
-          title: "TUI Plus: buscar e instalar MCP en internet",
-          group: "TUI Plus",
+          id: "extender.hub-mcp",
+          title: "Extender: buscar e instalar MCP en internet",
+          group: "Extender",
           palette: true,
           slash: { name: "hub-mcp", arguments: true },
-          run: (input?: string) => void openOnlineMcpSearch(context, rpc, sessionRoot(context, currentSessionID(context)), input ?? ""),
+          run: (input?: string) =>
+            void openOnlineMcpSearch(context, rpc, sessionRoot(context, currentSessionID(context)), input ?? "", undefined, Boolean(input?.trim())),
         },
         {
-          id: "tui-plus.plan",
-          title: "TUI Plus: ver plan de la sesión",
-          group: "TUI Plus",
+          id: "extender.plan",
+          title: "Extender: ver plan de la sesión",
+          group: "Extender",
           palette: true,
           slash: { name: "plan-view" },
           enabled: () => !!currentSessionID(context),
@@ -174,16 +205,16 @@ export default Plugin.define({
           },
         },
         {
-          id: "tui-plus.new-session",
-          title: "TUI Plus: nueva sesión en el proyecto actual",
-          group: "TUI Plus",
+          id: "extender.new-session",
+          title: "Extender: nueva sesión en el proyecto actual",
+          group: "Extender",
           palette: true,
           run: () => void newSession(),
         },
         {
-          id: "tui-plus.settings",
-          title: "TUI Plus: ajustes",
-          group: "TUI Plus",
+          id: "extender.settings",
+          title: "Extender: ajustes",
+          group: "Extender",
           palette: true,
           run: () => {
             if (context.keymap.commands().some((command) => command.id === "opencode.settings")) {
@@ -194,9 +225,9 @@ export default Plugin.define({
           },
         },
         {
-          id: "tui-plus.models",
-          title: "TUI Plus: modelos",
-          group: "TUI Plus",
+          id: "extender.models",
+          title: "Extender: modelos",
+          group: "Extender",
           palette: true,
           run: () => {
             if (context.keymap.commands().some((command) => command.id === "model.list")) {
@@ -207,21 +238,28 @@ export default Plugin.define({
           },
         },
         ...UI_TABS.map((tab, index) => ({
-          id: `tui-plus.tab.${tab.id}`,
-          title: `TUI Plus: pestaña ${tab.label}`,
-          group: "TUI Plus",
+          id: `extender.tab.${tab.id}`,
+          title: `Extender: pestaña ${tab.label}`,
+          group: "Extender",
           bind: `alt+${index + 1}`,
           palette: true as const,
-          run: () => showTab(tab.id),
+          run: () => showTab(tab.id, true),
         })),
       ],
     }))
 
-    // 1. Sidebar moderna (sin gestor de tareas, con márgenes y 6 pestañas en 1 fila).
+    // 1. Sidebar amplia y navegable con teclado (Ses / MCP / Skills / Files / Git / Run).
     const stopSidebar = context.ui.slot({
       replace: "sidebar.content",
       render: (input) => (
-        <Sidebar context={context} sessionID={input.sessionID} rpc={rpc} prefs={ui} updatePrefs={updateUi} />
+        <Sidebar
+          context={context}
+          sessionID={input.sessionID}
+          rpc={rpc}
+          prefs={ui}
+          updatePrefs={updateUi}
+          focusControl={focusControl}
+        />
       ),
     })
 
@@ -231,7 +269,7 @@ export default Plugin.define({
       render: (input) => <ContextBar context={context} rpc={rpc} sessionID={input.sessionID} />,
     })
 
-    // 3. Botón [+] en la propia caja de texto del chat para abrir el popup navegador de archivos.
+    // 3. Botón [+] montado DENTRO del propio cuadro donde se introduce el texto del chat.
     const stopAttach = context.ui.slot({
       prepend: "prompt.footer",
       render: (input) => <PromptAttachButton context={context} rpc={rpc} sessionID={input.sessionID} />,

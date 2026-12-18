@@ -1,12 +1,12 @@
-# Instalador oficial de opencode-tui-plus para Windows (PowerShell)
+# Instalador oficial de opencode-extender para Windows (PowerShell 5.1 / 7+)
 # Uso rápido:
-#   irm https://raw.githubusercontent.com/Gambitanet/opencode-tui-plus/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Gambitanet/opencode-extender/main/install.ps1 | iex
 param(
   [switch]$Uninstall,
   [switch]$NoCliConfig,
   [string]$Branch = "main",
   [string]$Owner = "Gambitanet",
-  [string]$Repo = "opencode-tui-plus",
+  [string]$Repo = "opencode-extender",
   [string]$Dir = ""
 )
 
@@ -26,29 +26,30 @@ function Load-JsonFile($Path, $Fallback) {
 function Save-JsonFile($Path, $Obj) {
   $parent = Split-Path -Parent $Path
   if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-  if (Test-Path $Path) { Copy-Item -Force $Path "$Path.bak-tuiplus" }
+  if (Test-Path $Path) { Copy-Item -Force $Path "$Path.bak-extender" }
   $Obj | ConvertTo-Json -Depth 12 | Set-Content -Encoding UTF8 $Path
 }
 
+function Is-ExtenderEntry($Item) {
+  $val = if ($Item -is [string]) { $Item } elseif ($Item.package) { [string]$Item.package } else { "" }
+  return ($val -match "opencode-extender" -or $val -match "opencode-tui-plus")
+}
+
 if ($Uninstall) {
-  Write-Host "[tui-plus] Desinstalando opencode-tui-plus..." -ForegroundColor Cyan
+  Write-Host "[extender] Desinstalando opencode-extender..." -ForegroundColor Cyan
   if (Test-Path $OpencodeJson) {
     $cfg = Load-JsonFile $OpencodeJson ([PSCustomObject]@{ '$schema' = "https://opencode.ai/config.json"; plugins = @() })
     if ($cfg.plugins) {
-      $cfg.plugins = @($cfg.plugins | Where-Object {
-        if ($_ -is [string]) { $_ -notmatch "opencode-tui-plus" }
-        elseif ($_.package) { $_.package -notmatch "opencode-tui-plus" }
-        else { $true }
-      })
+      $cfg.plugins = @($cfg.plugins | Where-Object { -not (Is-ExtenderEntry $_) })
       Save-JsonFile $OpencodeJson $cfg
     }
   }
   if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
-  Write-Host "[   ok   ] Desinstalado correctamente." -ForegroundColor Green
+  Write-Host "[   ok   ] opencode-extender desinstalado correctamente." -ForegroundColor Green
   exit 0
 }
 
-Write-Host "[tui-plus] Instalando $Owner/$Repo@$Branch en $InstallDir..." -ForegroundColor Cyan
+Write-Host "[extender] Instalando $Owner/$Repo@$Branch en $InstallDir..." -ForegroundColor Cyan
 $parentDir = Split-Path -Parent $InstallDir
 if (-not (Test-Path $parentDir)) { New-Item -ItemType Directory -Force -Path $parentDir | Out-Null }
 
@@ -62,7 +63,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
   }
 } else {
   $zipUrl = "https://github.com/$Owner/$Repo/archive/refs/heads/$Branch.zip"
-  $tmp = Join-Path $env:TEMP ("tui-plus-" + [Guid]::NewGuid().ToString("N"))
+  $tmp = Join-Path $env:TEMP ("extender-" + [Guid]::NewGuid().ToString("N"))
   New-Item -ItemType Directory -Force -Path $tmp | Out-Null
   try {
     $zipPath = Join-Path $tmp "repo.zip"
@@ -78,11 +79,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 
 $cfg = Load-JsonFile $OpencodeJson ([PSCustomObject]@{ '$schema' = "https://opencode.ai/config.json"; plugins = @() })
 $existing = if ($cfg.plugins) { @($cfg.plugins) } else { @() }
-$filtered = @($existing | Where-Object {
-  if ($_ -is [string]) { $_ -notmatch "opencode-tui-plus" }
-  elseif ($_.package) { $_.package -notmatch "opencode-tui-plus" }
-  else { $true }
-})
+$filtered = @($existing | Where-Object { -not (Is-ExtenderEntry $_) })
 $entry = [PSCustomObject]@{
   package = $InstallDir
   options = [PSCustomObject]@{
@@ -109,5 +106,6 @@ if (-not $NoCliConfig) {
   Save-JsonFile $CliJson $cli
 }
 
-Write-Host "[   ok   ] opencode-tui-plus instalado correctamente." -ForegroundColor Green
+Write-Host "[   ok   ] opencode-extender instalado correctamente." -ForegroundColor Green
+Write-Host "  Atajos: Alt+1..6 (sidebar) · Alt+S (teclado) · Alt+A ([+] archivos) · Alt+P (Prompts IA) · Alt+C (Compactar+)"
 Write-Host "Abre OpenCode (o ejecuta /reload) para activarlo."

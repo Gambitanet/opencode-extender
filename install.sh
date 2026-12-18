@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Instalador oficial de opencode-tui-plus para OpenCode V2 (Linux / macOS)
-# Uso rápido:
-#   curl -fsSL https://raw.githubusercontent.com/Gambitanet/opencode-tui-plus/main/install.sh | bash
+# Instalador oficial de opencode-extender para OpenCode V2 (Linux / macOS / WSL / BSD / Termux)
+# Uso rápido (curl):
+#   curl -fsSL https://raw.githubusercontent.com/Gambitanet/opencode-extender/main/install.sh | bash
+# Uso rápido (wget):
+#   wget -qO- https://raw.githubusercontent.com/Gambitanet/opencode-extender/main/install.sh | bash
 # Opciones:
 #   --update          Actualiza una instalación existente
 #   --uninstall       Desinstala el plugin y lo quita de opencode.json
@@ -11,8 +13,8 @@
 
 set -euo pipefail
 
-REPO_OWNER="${OPENCODE_TUI_PLUS_OWNER:-Gambitanet}"
-REPO_NAME="${OPENCODE_TUI_PLUS_REPO:-opencode-tui-plus}"
+REPO_OWNER="${OPENCODE_EXTENDER_OWNER:-Gambitanet}"
+REPO_NAME="${OPENCODE_EXTENDER_REPO:-opencode-extender}"
 BRANCH="main"
 CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
 INSTALL_DIR="$CONFIG_ROOT/plugins/$REPO_NAME"
@@ -29,14 +31,14 @@ while [[ $# -gt 0 ]]; do
     --branch) BRANCH="${2:?Falta rama tras --branch}"; shift 2 ;;
     --no-cli-config) CONFIGURE_CLI=0; shift ;;
     -h|--help)
-      sed -n '2,12p' "$0" | sed 's/^# \?//'
+      sed -n '2,13p' "$0" | sed 's/^# \?//'
       exit 0
       ;;
     *) echo "Opción desconocida: $1" >&2; exit 1 ;;
   esac
 done
 
-info()  { printf '\033[1;36m[tui-plus]\033[0m %s\n' "$*"; }
+info()  { printf '\033[1;36m[extender]\033[0m %s\n' "$*"; }
 ok()    { printf '\033[1;32m[   ok   ]\033[0m %s\n' "$*"; }
 warn()  { printf '\033[1;33m[ aviso  ]\033[0m %s\n' "$*"; }
 fail()  { printf '\033[1;31m[ error  ]\033[0m %s\n' "$*" >&2; exit 1; }
@@ -78,7 +80,7 @@ def load_json(path: str, default: dict) -> dict:
 
 def save_json(path: str, data: dict):
     if os.path.exists(path):
-        shutil.copy2(path, f"{path}.bak-tuiplus")
+        shutil.copy2(path, f"{path}.bak-extender")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.write("\n")
@@ -88,17 +90,17 @@ plugins = cfg.get("plugins")
 if not isinstance(plugins, list):
     plugins = []
 
-def is_tui_plus(entry) -> bool:
+def is_extender(entry) -> bool:
     if isinstance(entry, str):
-        return "opencode-tui-plus" in entry
+        return "opencode-extender" in entry or "opencode-tui-plus" in entry
     if isinstance(entry, dict) and isinstance(entry.get("package"), str):
-        return "opencode-tui-plus" in entry["package"]
+        return "opencode-extender" in entry["package"] or "opencode-tui-plus" in entry["package"]
     return False
 
 existing_opts = None
 new_plugins = []
 for entry in plugins:
-    if is_tui_plus(entry):
+    if is_extender(entry):
         if isinstance(entry, dict) and isinstance(entry.get("options"), dict):
             existing_opts = entry["options"]
         continue
@@ -144,10 +146,13 @@ PY
       const [opPath, cliPath, mode, pluginPath, cfgCli] = process.argv.slice(1);
       const strip = s => s.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, m => m.startsWith("\"") ? m : "");
       const load = (p, d) => { if (!fs.existsSync(p)) return d; const r = fs.readFileSync(p, "utf8"); try { return JSON.parse(r); } catch { return JSON.parse(strip(r)); } };
-      const save = (p, d) => { if (fs.existsSync(p)) fs.copyFileSync(p, p + ".bak-tuiplus"); fs.writeFileSync(p, JSON.stringify(d, null, 2) + "\n"); };
+      const save = (p, d) => { if (fs.existsSync(p)) fs.copyFileSync(p, p + ".bak-extender"); fs.writeFileSync(p, JSON.stringify(d, null, 2) + "\n"); };
       const cfg = load(opPath, { $schema: "https://opencode.ai/config.json" });
       const list = Array.isArray(cfg.plugins) ? cfg.plugins : [];
-      const match = e => (typeof e === "string" && e.includes("opencode-tui-plus")) || (e && typeof e === "object" && String(e.package || "").includes("opencode-tui-plus"));
+      const match = e => {
+        const s = typeof e === "string" ? e : (e && typeof e === "object" ? String(e.package || "") : "");
+        return s.includes("opencode-extender") || s.includes("opencode-tui-plus");
+      };
       const kept = list.filter(e => !match(e));
       if (mode === "register") {
         kept.push({ package: pluginPath, options: { compaction: { strategy: "economy", auto: true, autoTokenThreshold: 150000, autoPercentThreshold: 70, pruneBeforeCompact: true, useSmallModel: true } } });
@@ -169,16 +174,16 @@ PY
 }
 
 if [[ "$ACTION" == "uninstall" ]]; then
-  info "Desinstalando opencode-tui-plus…"
+  info "Desinstalando opencode-extender…"
   update_json_config "unregister" "$INSTALL_DIR"
   if [[ -d "$INSTALL_DIR" ]]; then
     rm -rf "$INSTALL_DIR"
   fi
-  ok "opencode-tui-plus desinstalado correctamente."
+  ok "opencode-extender desinstalado correctamente."
   exit 0
 fi
 
-info "Instalando opencode-tui-plus ($REPO_OWNER/$REPO_NAME@$BRANCH) en $INSTALL_DIR…"
+info "Instalando opencode-extender ($REPO_OWNER/$REPO_NAME@$BRANCH) en $INSTALL_DIR…"
 mkdir -p "$(dirname "$INSTALL_DIR")"
 
 REPO_URL="https://github.com/$REPO_OWNER/$REPO_NAME.git"
@@ -210,7 +215,7 @@ fi
 info "Registrando plugin en $OPENCODE_JSON…"
 update_json_config "register" "$INSTALL_DIR"
 
-ok "¡opencode-tui-plus instalado con éxito!"
+ok "¡opencode-extender instalado con éxito!"
 echo ""
 echo "  Ruta del plugin:  $INSTALL_DIR"
 echo "  Config OpenCode:  $OPENCODE_JSON"
@@ -219,9 +224,11 @@ if [[ "$CONFIGURE_CLI" == "1" ]]; then
 fi
 echo ""
 echo "  Atajos clave en OpenCode:"
-echo "    Alt+1..6   Cambiar pestaña sidebar (Ses / MCP / Skill / Arch / Git / Run)"
-echo "    Alt+A      Abrir navegador de archivos (+) y adjuntar al chat"
-echo "    Alt+P      Abrir biblioteca de Prompts rápidos"
-echo "    Ctrl+X B   Mostrar / ocultar sidebar"
+echo "    Alt+1..6   Pestañas sidebar (Ses / MCP / Skills / Files / Git / Run)"
+echo "    Alt+S      Navegar la sidebar con teclado (↑↓ ←→ ↵ / Esc)"
+echo "    Alt+/      Enfocar buscador sidebar (Intro en Skills/MCP busca online)"
+echo "    Alt+A      Abrir navegador de archivos [+] y adjuntar al chat"
+echo "    Alt+P      Biblioteca de Prompts (18 plantillas + crear con IA + online)"
+echo "    Alt+C      Menú Compactar+ (ahorro de tokens y modo Auto)"
 echo ""
-echo "  Abre OpenCode (o ejecuta /reload en una sesión abierta) para disfrutarlo."
+echo "  Abre OpenCode (o ejecuta /reload en una sesión abierta) para activarlo."

@@ -47,18 +47,18 @@ export function openEditor(ctx: Plugin.Context, options: EditorOptions): void {
       priority: 60,
       commands: [
         {
-          id: "tui-plus.editor.save",
+          id: "extender.editor.save",
           title: "Guardar editor",
-          group: "TUI Plus",
+          group: "Extender",
           bind: "ctrl+s",
           run: () => {
             void save()
           },
         },
         {
-          id: "tui-plus.editor.close",
+          id: "extender.editor.close",
           title: "Cerrar editor",
-          group: "TUI Plus",
+          group: "Extender",
           bind: "escape",
           run: () => ctx.ui.dialog.clear(),
         },

@@ -1,14 +1,20 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { MouseButton } from "@opentui/core"
 import { For, Show, createEffect, createMemo, onMount } from "solid-js"
-import type { TuiPlusClient } from "../rpc.js"
+import type { ExtenderClient } from "../rpc.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { openEditor } from "./editor-dialog.js"
 import { openOnlineSkillSearch } from "./hub-dialog.js"
-import { palette } from "./ui.js"
+import { palette, type SidebarNav } from "./ui.js"
 import { deferAction, errorMessage, isDoubleClick, shortText } from "./util.js"
 
-export function SkillsTab(props: { context: Plugin.Context; rpc: TuiPlusClient; root: string; query: string }) {
+export function SkillsTab(props: {
+  context: Plugin.Context
+  rpc: ExtenderClient
+  root: string
+  query: string
+  nav?: SidebarNav
+}) {
   const ctx = props.context
   const c = palette(ctx.theme)
   const location = createMemo(() => ({ directory: props.root }))
@@ -30,6 +36,15 @@ export function SkillsTab(props: { context: Plugin.Context; rpc: TuiPlusClient; 
     return list.filter((skill: any) => {
       if (!query) return true
       return `${skill.name} ${skill.description ?? ""}`.toLowerCase().includes(query)
+    })
+  })
+
+  createEffect(() => {
+    const list = skills()
+    props.nav?.setCount(list.length)
+    props.nav?.registerActivate((idx) => {
+      const target = list[idx]
+      if (target) void openSkill(target)
     })
   })
 
@@ -110,12 +125,21 @@ export function SkillsTab(props: { context: Plugin.Context; rpc: TuiPlusClient; 
         <ActionButton theme={ctx.theme} label="+ Nueva" onPress={() => void createSkill()} />
       </box>
 
+      <Show when={props.query.trim().length > 0}>
+        <ActionButton
+          theme={ctx.theme}
+          label={`🌐 Buscar "${props.query.trim()}" en internet`}
+          variant="accent"
+          onPress={() => void openOnlineSkillSearch(ctx, props.rpc, props.root, props.query, sync, true)}
+        />
+      </Show>
+
       <Show when={skills().length === 0}>
         <EmptyState
           theme={ctx.theme}
           message={
             props.query.trim()
-              ? `Sin skills locales para "${props.query}". Pulsa "🌐 Buscar online" para descargar de internet.`
+              ? `Sin skills locales para "${props.query}". Pulsa Intro en el buscador o "🌐 Buscar online".`
               : "No hay skills cargadas. Pulsa 🌐 Buscar online o + Nueva."
           }
         />
@@ -123,11 +147,14 @@ export function SkillsTab(props: { context: Plugin.Context; rpc: TuiPlusClient; 
 
       <box flexDirection="column" width="100%" gap={1}>
         <For each={skills()}>
-          {(skill: any) => (
-            <box
-              flexDirection="column"
-              paddingLeft={1}
-              paddingRight={1}
+          {(skill: any, idx) => {
+            const navSel = () => Boolean(props.nav?.active() && props.nav.index() === idx())
+            return (
+              <box
+                flexDirection="column"
+                paddingLeft={1}
+                paddingRight={1}
+                backgroundColor={navSel() ? c.bgActive : undefined}
               onMouseDown={(event) => {
                 if (event.button !== MouseButton.LEFT) return
                 event.preventDefault()
@@ -145,13 +172,14 @@ export function SkillsTab(props: { context: Plugin.Context; rpc: TuiPlusClient; 
               <text fg={c.text} wrapMode="none" truncate>
                 <b>{`◇ ${skill.name}`}</b>
               </text>
-              <Show when={skill.description}>
-                <text fg={c.muted} wrapMode="none" truncate>
-                  {`  ${shortText(skill.description, "")}`}
-                </text>
-              </Show>
-            </box>
-          )}
+                <Show when={skill.description}>
+                  <text fg={c.muted} wrapMode="none" truncate>
+                    {`  ${shortText(skill.description, "")}`}
+                  </text>
+                </Show>
+              </box>
+            )
+          }}
         </For>
       </box>
 

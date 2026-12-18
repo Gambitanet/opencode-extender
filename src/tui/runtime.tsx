@@ -4,11 +4,17 @@ import { For, Show, createEffect, createMemo, createSignal, onMount } from "soli
 import { ActionButton } from "./components.js"
 import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openDiffViewer } from "./diff-dialog.js"
-import { palette } from "./ui.js"
+import { palette, type SidebarNav } from "./ui.js"
 import { deferAction, errorMessage, formatCost, openSession, shortText } from "./util.js"
 
 /** Pestaña Run: monitor de Subagentes, Shells y Jobs en segundo plano. */
-export function RuntimeTab(props: { context: Plugin.Context; sessionID: string; root: string; query: string }) {
+export function RuntimeTab(props: {
+  context: Plugin.Context
+  sessionID: string
+  root: string
+  query: string
+  nav?: SidebarNav
+}) {
   const ctx = props.context
   const c = palette(ctx.theme)
   const location = createMemo(() => ({ directory: props.root }))
@@ -48,6 +54,21 @@ export function RuntimeTab(props: { context: Plugin.Context; sessionID: string; 
     const list = ctx.data.job.list(props.sessionID) ?? []
     const needle = props.query.trim().toLowerCase()
     return list.filter((job: any) => !needle || JSON.stringify(job).toLowerCase().includes(needle))
+  })
+
+  createEffect(() => {
+    const subs = subagents()
+    const shs = shells()
+    props.nav?.setCount(subs.length + shs.length)
+    props.nav?.registerActivate((idx) => {
+      if (idx < subs.length) {
+        const sub = subs[idx]
+        if (sub?.id) openSession(ctx, sub.id)
+        return
+      }
+      const sh = shs[idx - subs.length]
+      if (sh) void viewShellOutput(sh)
+    })
   })
 
   const viewShellOutput = async (shell: any) => {
@@ -112,15 +133,17 @@ export function RuntimeTab(props: { context: Plugin.Context; sessionID: string; 
           </box>
         </Show>
         <For each={subagents()}>
-          {(sub) => {
+          {(sub, idx) => {
             const busy = () => ctx.data.session.status(sub.id) === "running"
             const cost = () => ctx.data.session.cost(sub.id)
+            const navSel = () => Boolean(props.nav?.active() && props.nav.index() === idx())
             return (
               <box
                 flexDirection="row"
                 height={1}
                 paddingLeft={1}
                 paddingRight={1}
+                backgroundColor={navSel() ? c.bgActive : undefined}
                 onMouseDown={(event) => {
                   if (event.button === MouseButton.RIGHT) {
                     event.preventDefault()
@@ -178,14 +201,16 @@ export function RuntimeTab(props: { context: Plugin.Context; sessionID: string; 
           </box>
         </Show>
         <For each={shells()}>
-          {(sh) => {
+          {(sh, idx) => {
             const running = () => sh.status === "running"
+            const navSel = () => Boolean(props.nav?.active() && props.nav.index() === subagents().length + idx())
             return (
               <box
                 flexDirection="row"
                 height={1}
                 paddingLeft={1}
                 paddingRight={1}
+                backgroundColor={navSel() ? c.bgActive : undefined}
                 onMouseDown={(event) => {
                   if (event.button === MouseButton.RIGHT) {
                     event.preventDefault()
