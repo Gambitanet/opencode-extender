@@ -17,17 +17,15 @@ import { currentSessionID, filterSelectOptions } from "./util.js"
 
 type BooleanPrefKey =
   | "showContextBar"
-  | "showCost"
-  | "showCache"
-  | "showTokenWarning"
+  | "showWorkingBanner"
+  | "showFooterMetrics"
   | "showHiddenFiles"
   | "showKeyboardHints"
 
 const BOOLEAN_TOGGLE_DEFAULTS: Record<BooleanPrefKey, boolean> = {
   showContextBar: true,
-  showCost: true,
-  showCache: true,
-  showTokenWarning: true,
+  showWorkingBanner: true,
+  showFooterMetrics: false,
   showHiddenFiles: false,
   showKeyboardHints: false,
 }
@@ -78,9 +76,8 @@ export async function openExtenderSettings(
     const curWidth = prefs.sidebarWidth ?? DEFAULT_UI_STATE.sidebarWidth
     const curAttach = prefs.attachButton ?? DEFAULT_UI_STATE.attachButton
     const curHud = prefs.showContextBar !== false
-    const curCost = prefs.showCost !== false
-    const curCache = prefs.showCache !== false
-    const curWarn = prefs.showTokenWarning !== false
+    const curWorking = prefs.showWorkingBanner !== false
+    const curFooterMetrics = Boolean(prefs.showFooterMetrics)
     const curHidden = Boolean(prefs.showHiddenFiles)
     const curHints = Boolean(prefs.showKeyboardHints)
     const curDefTab = prefs.defaultTab ?? "last"
@@ -130,28 +127,25 @@ export async function openExtenderSettings(
           category: L("CHAT & HUD BAR", "CHAT Y BARRA HUD"),
         },
         {
-          title: L(`📊 Top HUD bar: ${curHud ? "VISIBLE" : "HIDDEN"}`, `📊 Barra HUD superior: ${curHud ? "VISIBLE" : "OCULTA"}`),
+          title: L(`📊 Quick action bar: ${curHud ? "VISIBLE" : "HIDDEN"}`, `📊 Barra de accesos rápidos: ${curHud ? "VISIBLE" : "OCULTA"}`),
           value: "showContextBar",
-          description: L("Show or hide context, cost, cache, and quick action chips above chat", "Muestra u oculta la barra de contexto, coste, caché y chips sobre el chat"),
-          category: L("CHAT & HUD BAR", "CHAT Y BARRA HUD"),
+          description: L("Show or hide quick action chips above the chat input", "Muestra u oculta la fila de botones rápidos encima del cuadro de texto"),
+          category: L("CHAT & TOOLBAR", "CHAT Y BARRA"),
         },
         {
-          title: L(`💲 Show cost ($) in HUD: ${curCost ? "ON" : "OFF"}`, `💲 Mostrar coste ($) en HUD: ${curCost ? "ON" : "OFF"}`),
-          value: "showCost",
-          description: L("Display accumulated session cost in HUD bar", "Enseña el gasto acumulado de la sesión en la barra HUD"),
-          category: L("CHAT & HUD BAR", "CHAT Y BARRA HUD"),
+          title: L(`● Top working indicator: ${curWorking ? "ON" : "OFF"}`, `● Indicador "Trabajando…" arriba del chat: ${curWorking ? "ON" : "OFF"}`),
+          value: "showWorkingBanner",
+          description: L("Shows an animated working indicator with elapsed timer at the top of the chat", "Muestra un indicador animado con cronómetro en la parte superior del chat mientras trabaja"),
+          category: L("CHAT & TOOLBAR", "CHAT Y BARRA"),
         },
         {
-          title: L(`⚡ Show prompt cache % in HUD: ${curCache ? "ON" : "OFF"}`, `⚡ Mostrar % prompt cache en HUD: ${curCache ? "ON" : "OFF"}`),
-          value: "showCache",
-          description: L("Display cache hit-rate percentage from last turn", "Enseña el porcentaje de tokens leídos de caché en el último turno"),
-          category: L("CHAT & HUD BAR", "CHAT Y BARRA HUD"),
-        },
-        {
-          title: L(`⚠ >150k tokens alert in HUD: ${curWarn ? "ON" : "OFF"}`, `⚠ Alerta >150k tokens en HUD: ${curWarn ? "ON" : "OFF"}`),
-          value: "showTokenWarning",
-          description: L("Warn before hitting the 200k price tier on many models", "Avisa antes de llegar al salto de tarifa de 200k tokens en muchos modelos"),
-          category: L("CHAT & HUD BAR", "CHAT Y BARRA HUD"),
+          title: L(
+            `📉 Footer context / cost / cache meter: ${curFooterMetrics ? "VISIBLE" : "HIDDEN"}`,
+            `📉 Medidor de contexto / gasto / caché en footer: ${curFooterMetrics ? "VISIBLE" : "OCULTO"}`,
+          ),
+          value: "showFooterMetrics",
+          description: L("Show or hide native token usage, cost, and cache % in prompt footer", "Muestra u oculta tokens, gasto ($) y % caché en el pie del chat"),
+          category: L("CHAT & TOOLBAR", "CHAT Y BARRA"),
         },
         {
           title: L(
@@ -385,9 +379,8 @@ export async function openExtenderSettings(
           d.sidebarWidth = DEFAULT_UI_STATE.sidebarWidth
           d.attachButton = DEFAULT_UI_STATE.attachButton
           d.showContextBar = DEFAULT_UI_STATE.showContextBar
-          d.showCost = DEFAULT_UI_STATE.showCost
-          d.showCache = DEFAULT_UI_STATE.showCache
-          d.showTokenWarning = DEFAULT_UI_STATE.showTokenWarning
+          d.showWorkingBanner = DEFAULT_UI_STATE.showWorkingBanner
+          d.showFooterMetrics = DEFAULT_UI_STATE.showFooterMetrics
           d.showHiddenFiles = DEFAULT_UI_STATE.showHiddenFiles
           d.showKeyboardHints = DEFAULT_UI_STATE.showKeyboardHints
           d.defaultTab = DEFAULT_UI_STATE.defaultTab

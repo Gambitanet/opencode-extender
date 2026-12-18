@@ -11,6 +11,30 @@ import { currentSessionID, deferAction, sessionRoot } from "./util.js"
 
 const INLINE_BTN_ID = "extender-inline-attach-btn"
 
+function hasLocationDescendant(node: any): boolean {
+  if (!node) return false
+  if (node.id === "prompt.footer.location") return true
+  const kids = typeof node.getChildren === "function" ? node.getChildren() : []
+  return kids.some((k: any) => hasLocationDescendant(k))
+}
+
+function findFooterMetricsBox(anchor: any): any {
+  const row = anchor?.parent
+  if (!row || typeof row.getChildren !== "function") return undefined
+  const kids = row.getChildren()
+  // En prompt.footer: [attach, locationBox, metricsBox (contexto/gasto/caché), commandsText]
+  // Elegimos el Box hijo que NO es nuestro anchor ni contiene prompt.footer.location ni es el último texto "ctrl+p commands".
+  for (let i = kids.length - 2; i >= 0; i--) {
+    const child = kids[i]
+    if (!child || child === anchor) continue
+    if (hasLocationDescendant(child)) continue
+    if (typeof child.getChildren === "function" && child.getChildren().length > 0) {
+      return child
+    }
+  }
+  return undefined
+}
+
 function findTextarea(root: any, depth = 0): any {
   if (!root || depth > 5) return undefined
   if (typeof root.id === "string" && root.id.startsWith("textarea")) return root
@@ -43,8 +67,29 @@ export function PromptAttachButton(props: {
   let mountedBtn: BoxRenderable | undefined
   let patchedTextarea: any
   let prevMarginRight: any
+  let footerMetricsBox: any
+  let origMetricsWidth: any
 
   const mode = () => props.prefs.attachButton ?? "inside"
+  const showFooterMetrics = () => Boolean(props.prefs.showFooterMetrics)
+
+  const syncFooterMetricsVisibility = () => {
+    if (!anchorEl) return
+    if (!footerMetricsBox) {
+      footerMetricsBox = findFooterMetricsBox(anchorEl)
+      if (footerMetricsBox) origMetricsWidth = footerMetricsBox.width
+    }
+    if (!footerMetricsBox) return
+    const show = showFooterMetrics()
+    try {
+      footerMetricsBox.visible = show
+      footerMetricsBox.width = show ? (origMetricsWidth ?? "auto") : 0
+      footerMetricsBox.requestRender?.()
+      anchorEl.parent?.requestRender?.()
+    } catch {
+      // ignorar
+    }
+  }
 
   const openPicker = () => {
     const sid = props.sessionID || currentSessionID(ctx)
@@ -166,10 +211,21 @@ export function PromptAttachButton(props: {
         attachInline()
         if (!mountedBtn) setTimeout(attachInline, 180)
       }
+      syncFooterMetricsVisibility()
     }, 30)
+    const t2 = setTimeout(syncFooterMetricsVisibility, 350)
     onCleanup(() => {
       clearTimeout(t1)
+      clearTimeout(t2)
       detachInline()
+      if (footerMetricsBox) {
+        try {
+          footerMetricsBox.visible = true
+          if (origMetricsWidth !== undefined) footerMetricsBox.width = origMetricsWidth
+        } catch {
+          // ignorar
+        }
+      }
     })
   })
 
@@ -180,6 +236,11 @@ export function PromptAttachButton(props: {
     } else {
       detachInline()
     }
+  })
+
+  createEffect(() => {
+    void showFooterMetrics()
+    syncFooterMetricsVisibility()
   })
 
   return (

@@ -13,14 +13,12 @@ export interface UiState {
   sidebarWidth?: SidebarWidthPref
   /** Dónde mostrar el botón [+] adjuntar archivos. */
   attachButton?: AttachButtonMode
-  /** Mostrar la barra HUD superior encima del chat. */
+  /** Mostrar la barra de accesos rápidos encima del chat. */
   showContextBar?: boolean
-  /** Mostrar el coste en $ en la barra HUD. */
-  showCost?: boolean
-  /** Mostrar el % de acierto del prompt cache en la barra HUD. */
-  showCache?: boolean
-  /** Mostrar la alerta ⚠ >150k tokens en la barra HUD. */
-  showTokenWarning?: boolean
+  /** Mostrar el indicador animado "Trabajando…" en la parte superior del chat. */
+  showWorkingBanner?: boolean
+  /** Mostrar el medidor nativo de contexto, coste y caché en el pie del prompt (por defecto oculto). */
+  showFooterMetrics?: boolean
   /** Mostrar archivos ocultos por defecto en el popup [+]. */
   showHiddenFiles?: boolean
   /** Mostrar siempre la pista de atajos al pie de la sidebar. */
@@ -37,9 +35,8 @@ export const DEFAULT_UI_STATE: Required<UiState> = {
   sidebarWidth: "auto",
   attachButton: "inside",
   showContextBar: true,
-  showCost: true,
-  showCache: true,
-  showTokenWarning: true,
+  showWorkingBanner: true,
+  showFooterMetrics: false,
   showHiddenFiles: false,
   showKeyboardHints: false,
   defaultTab: "last",

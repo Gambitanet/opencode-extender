@@ -333,7 +333,7 @@ export default Plugin.define({
       ),
     })
 
-    // 3. Botón [+] configurable (dentro del cuadro de texto, footer u oculto).
+    // 3. Botón [+] configurable (dentro del cuadro de texto, footer u oculto) + control de métricas del footer.
     const stopAttach = context.ui.slot({
       prepend: "prompt.footer",
       render: (input) => <PromptAttachButton context={context} rpc={rpc} prefs={ui} sessionID={input.sessionID} />,
