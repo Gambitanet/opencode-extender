@@ -13,11 +13,17 @@ export interface UiState {
   sidebarWidth?: SidebarWidthPref
   /** Dónde mostrar el botón [+] adjuntar archivos. */
   attachButton?: AttachButtonMode
-  /** Mostrar la barra de accesos rápidos encima del chat. */
+  /** Mostrar la barra HUD de Extender (contexto, coste, caché y accesos rápidos). */
   showContextBar?: boolean
+  /** Mostrar el coste en $ en la barra HUD de Extender. */
+  showCost?: boolean
+  /** Mostrar el % de prompt cache en la barra HUD de Extender. */
+  showCache?: boolean
+  /** Mostrar el aviso ⚠ >150k tokens en la barra HUD de Extender. */
+  showTokenWarning?: boolean
   /** Mostrar el indicador animado "Trabajando…" en la parte superior del chat. */
   showWorkingBanner?: boolean
-  /** Mostrar el medidor nativo de contexto, coste y caché en el pie del prompt (por defecto oculto). */
+  /** Mostrar el medidor original de OpenCode en el pie del prompt (oculto por defecto). */
   showFooterMetrics?: boolean
   /** Mostrar archivos ocultos por defecto en el popup [+]. */
   showHiddenFiles?: boolean
@@ -35,6 +41,9 @@ export const DEFAULT_UI_STATE: Required<UiState> = {
   sidebarWidth: "auto",
   attachButton: "inside",
   showContextBar: true,
+  showCost: true,
+  showCache: true,
+  showTokenWarning: true,
   showWorkingBanner: true,
   showFooterMetrics: false,
   showHiddenFiles: false,

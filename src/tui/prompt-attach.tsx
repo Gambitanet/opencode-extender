@@ -69,23 +69,49 @@ export function PromptAttachButton(props: {
   let prevMarginRight: any
   let footerMetricsBox: any
   let origMetricsWidth: any
+  let footerLocationBox: any
 
   const mode = () => props.prefs.attachButton ?? "inside"
   const showFooterMetrics = () => Boolean(props.prefs.showFooterMetrics)
+  const hideBottomSpinner = () => {
+    const sid = props.sessionID || currentSessionID(ctx)
+    return Boolean(sid && ctx.data.session.status(sid) === "running" && props.prefs.showWorkingBanner !== false)
+  }
 
-  const syncFooterMetricsVisibility = () => {
+  const syncFooterVisibility = () => {
     if (!anchorEl) return
+    const row = anchorEl.parent
+    const kids = typeof row?.getChildren === "function" ? row.getChildren() : []
     if (!footerMetricsBox) {
       footerMetricsBox = findFooterMetricsBox(anchorEl)
       if (footerMetricsBox) origMetricsWidth = footerMetricsBox.width
     }
-    if (!footerMetricsBox) return
-    const show = showFooterMetrics()
+    if (!footerLocationBox) {
+      footerLocationBox = kids.find((child: any) => child !== anchorEl && hasLocationDescendant(child))
+    }
+    // 1. Ocultar el medidor original de OpenCode (tokens / gasto / caché) en prompt.footer
+    if (footerMetricsBox) {
+      const show = showFooterMetrics()
+      try {
+        footerMetricsBox.visible = show
+        footerMetricsBox.width = show ? (origMetricsWidth ?? "auto") : 0
+        footerMetricsBox.requestRender?.()
+      } catch {
+        // ignorar
+      }
+    }
+    // 2. Mientras trabaja y nuestro banner superior está activo, ocultar el spinner original de abajo ("■■■■■⬝⬝⬝ esc interrupt")
+    if (footerLocationBox) {
+      const hideSpinner = hideBottomSpinner()
+      try {
+        footerLocationBox.visible = !hideSpinner
+        footerLocationBox.requestRender?.()
+      } catch {
+        // ignorar
+      }
+    }
     try {
-      footerMetricsBox.visible = show
-      footerMetricsBox.width = show ? (origMetricsWidth ?? "auto") : 0
-      footerMetricsBox.requestRender?.()
-      anchorEl.parent?.requestRender?.()
+      row?.requestRender?.()
     } catch {
       // ignorar
     }
@@ -211,9 +237,9 @@ export function PromptAttachButton(props: {
         attachInline()
         if (!mountedBtn) setTimeout(attachInline, 180)
       }
-      syncFooterMetricsVisibility()
+      syncFooterVisibility()
     }, 30)
-    const t2 = setTimeout(syncFooterMetricsVisibility, 350)
+    const t2 = setTimeout(syncFooterVisibility, 350)
     onCleanup(() => {
       clearTimeout(t1)
       clearTimeout(t2)
@@ -222,6 +248,13 @@ export function PromptAttachButton(props: {
         try {
           footerMetricsBox.visible = true
           if (origMetricsWidth !== undefined) footerMetricsBox.width = origMetricsWidth
+        } catch {
+          // ignorar
+        }
+      }
+      if (footerLocationBox) {
+        try {
+          footerLocationBox.visible = true
         } catch {
           // ignorar
         }
@@ -240,7 +273,8 @@ export function PromptAttachButton(props: {
 
   createEffect(() => {
     void showFooterMetrics()
-    syncFooterMetricsVisibility()
+    void hideBottomSpinner()
+    syncFooterVisibility()
   })
 
   return (

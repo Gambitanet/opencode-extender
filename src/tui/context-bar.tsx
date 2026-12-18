@@ -2,7 +2,7 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { BoxRenderable, MouseButton, TextRenderable, type Renderable } from "@opentui/core"
 import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { Store } from "solid-js/store"
-import type { ExtenderClient } from "../rpc.js"
+import type { CompactionConfig, ExtenderClient } from "../rpc.js"
 import { createNewSession, openModelPicker, openNativeSettings } from "./actions.js"
 import { openCompactionMenu } from "./compaction.js"
 import { ActionButton } from "./components.js"
@@ -12,7 +12,7 @@ import { openPlanPopup } from "./plan.js"
 import { openPromptsDialog } from "./prompts.js"
 import { openExtenderSettings } from "./settings.js"
 import { palette, type UiState } from "./ui.js"
-import { deferAction, errorMessage, sessionRoot } from "./util.js"
+import { deferAction, errorMessage, formatCost, formatTokens, sessionRoot } from "./util.js"
 
 const WORKING_BANNER_ID = "extender-top-working-banner"
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
@@ -90,8 +90,16 @@ export function ContextBar(props: {
 
   const root = createMemo(() => sessionRoot(ctx, props.sessionID))
   const location = createMemo(() => ({ directory: root() }))
+  const [compCfg, setCompCfg] = createSignal<CompactionConfig>()
   const [eventRunning, setEventRunning] = createSignal(false)
   const isRunning = createMemo(() => ctx.data.session.status(props.sessionID) === "running" || eventRunning())
+
+  const loadCompactionCfg = () => {
+    void props.rpc
+      .compactionGet()
+      .then((cfg) => setCompCfg(cfg))
+      .catch(() => undefined)
+  }
 
   const selectedModel = createMemo(() => {
     const current = ctx.ui.model.current()
@@ -128,6 +136,45 @@ export function ContextBar(props: {
 
   const variants = createMemo(() => ctx.ui.model.variant.list())
   const currentVariant = createMemo(() => ctx.ui.model.current()?.variant)
+
+  const metrics = createMemo(() => {
+    const messages = ctx.data.session.message.list(props.sessionID) ?? []
+    let tokens: any
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const entry = messages[i] as any
+      if (entry.type === "assistant" && entry.tokens) {
+        tokens = entry.tokens
+        break
+      }
+    }
+    const limit = Number((selectedModel() as any)?.limit?.context ?? 0)
+    const input = Number(tokens?.input ?? 0)
+    const cacheRead = Number(tokens?.cache?.read ?? 0)
+    const cacheWrite = Number(tokens?.cache?.write ?? 0)
+    const output = Number(tokens?.output ?? 0)
+    const used = input + cacheRead + cacheWrite + output
+    const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0
+    const promptTotal = input + cacheRead + cacheWrite
+    const cacheHit = promptTotal > 0 ? Math.round((cacheRead / promptTotal) * 100) : undefined
+    const cost = ctx.data.session.cost(props.sessionID) ?? 0
+    return { used, limit, pct, cacheHit, cost }
+  })
+
+  const bar = () => {
+    const pct = metrics().pct
+    const filled = Math.round((pct / 100) * 8)
+    return `${"█".repeat(filled)}${"░".repeat(8 - filled)} ${pct}%`
+  }
+
+  const ctxColor = () => {
+    const m = metrics()
+    const threshold = compCfg()?.autoTokenThreshold ?? 150_000
+    if (m.pct >= 80 || (threshold > 0 && m.used >= threshold)) return c.error
+    if (m.pct >= 60 || (threshold > 0 && m.used >= threshold * 0.8)) return c.warning
+    return c.muted
+  }
+
+  const highCostWarning = () => props.prefs.showTokenWarning !== false && metrics().used >= 150_000
 
   const interrupt = async () => {
     try {
@@ -323,6 +370,7 @@ export function ContextBar(props: {
   onMount(() => {
     void ctx.data.location.model.sync(location()).catch(() => undefined)
     void ctx.data.location.agent.sync(location()).catch(() => undefined)
+    loadCompactionCfg()
     const stopStart = ctx.data.on("session.execution.started", (ev: any) => {
       if (String(ev?.data?.sessionID ?? "") === props.sessionID) setEventRunning(true)
     })
@@ -367,8 +415,10 @@ export function ContextBar(props: {
   })
 
   createEffect(() => {
-    void props.sessionID
-    setEventRunning(ctx.data.session.status(props.sessionID) === "running")
+    const id = props.sessionID
+    void ctx.data.session.status(id)
+    void ctx.data.session.message.sync(id).catch(() => undefined)
+    setEventRunning(ctx.data.session.status(id) === "running")
   })
 
   createEffect(() => {
@@ -442,7 +492,7 @@ export function ContextBar(props: {
   const openSettings = () => openNativeSettings(ctx, props.prefs.language)
   const openExtSettings = () => void openExtenderSettings(ctx, props.rpc, props.prefs, props.updatePrefs, props.sessionID)
   const openPlan = () => void openPlanPopup(ctx, props.rpc, props.sessionID, root())
-  const openCompact = () => void openCompactionMenu(ctx, props.rpc, props.sessionID)
+  const openCompact = () => void openCompactionMenu(ctx, props.rpc, props.sessionID, (updated) => setCompCfg(updated))
   const openPrompts = () => void openPromptsDialog(ctx, props.rpc, props.sessionID, props.prefs.language)
   const newSession = () => createNewSession(ctx, root(), props.prefs.language)
 
@@ -491,18 +541,55 @@ export function ContextBar(props: {
   return (
     <box ref={(el: Renderable) => (anchorEl = el)} flexDirection="column" width="100%" flexShrink={0}>
       <Show when={props.prefs.showContextBar !== false}>
-        <box flexDirection="row" flexWrap="wrap" gap={1} paddingLeft={1} paddingRight={1} paddingBottom={1} flexShrink={0}>
-          <ActionButton theme={ctx.theme} label={L("File", "Archivo")} variant="accent" compact onPress={openAttach} />
-          <ActionButton theme={ctx.theme} label={`⚡${currentAgentLabel()}`} compact onPress={() => void switchAgent()} />
-          <ActionButton theme={ctx.theme} label={`◆${currentModelShort()}`} compact onPress={() => void openModels()} />
-          <Show when={variants().length > 0}>
-            <ActionButton theme={ctx.theme} label={`◇${currentVariant() ?? "auto"}`} compact onPress={() => void switchVariant()} />
-          </Show>
-          <ActionButton theme={ctx.theme} label="Compact+" variant="primary" compact onPress={openCompact} />
-          <ActionButton theme={ctx.theme} label="Plan" compact onPress={openPlan} />
-          <ActionButton theme={ctx.theme} label="Prompts" compact onPress={openPrompts} />
-          <ActionButton theme={ctx.theme} label="⚙" compact onPress={openExtSettings} />
-          <ActionButton theme={ctx.theme} label="⋯" compact onPress={() => void more()} />
+        <box flexDirection="column" width="100%" paddingLeft={1} paddingRight={1} paddingBottom={1} gap={0} flexShrink={0}>
+          <box flexDirection="row" justifyContent="space-between" alignItems="center" height={1} gap={1}>
+            <box flexDirection="row" gap={1} flexShrink={1} minWidth={0}>
+              <text fg={ctxColor()} wrapMode="none" truncate>
+                {`ctx ${bar()}`}
+                <Show when={metrics().limit > 0}>
+                  <span>{` ${formatTokens(metrics().used)}/${formatTokens(metrics().limit)}`}</span>
+                </Show>
+              </text>
+              <Show when={props.prefs.showCost !== false && metrics().cost > 0}>
+                <text fg={c.text} wrapMode="none" flexShrink={0}>
+                  {`· ${formatCost(metrics().cost)}`}
+                </text>
+              </Show>
+              <Show when={props.prefs.showCache !== false && metrics().cacheHit !== undefined}>
+                <text fg={metrics().cacheHit! >= 60 ? c.success : c.warning} wrapMode="none" flexShrink={0}>
+                  {`· ⚡${metrics().cacheHit}% ${L("cache", "caché")}`}
+                </text>
+              </Show>
+              <Show when={highCostWarning()}>
+                <text fg={c.error} wrapMode="none" flexShrink={0}>
+                  {" ⚠ >150k"}
+                </text>
+              </Show>
+            </box>
+            <Show when={compCfg()}>
+              {(cfg) => (
+                <text fg={cfg().auto ? c.success : c.muted} wrapMode="none" flexShrink={0}>
+                  {cfg().auto
+                    ? `AUTO ${cfg().autoTokenThreshold > 0 ? formatTokens(cfg().autoTokenThreshold) : `${cfg().autoPercentThreshold}%`}`
+                    : "AUTO OFF"}
+                </text>
+              )}
+            </Show>
+          </box>
+
+          <box flexDirection="row" flexWrap="wrap" gap={1} flexShrink={0} marginTop={0}>
+            <ActionButton theme={ctx.theme} label={L("File", "Archivo")} variant="accent" compact onPress={openAttach} />
+            <ActionButton theme={ctx.theme} label={`⚡${currentAgentLabel()}`} compact onPress={() => void switchAgent()} />
+            <ActionButton theme={ctx.theme} label={`◆${currentModelShort()}`} compact onPress={() => void openModels()} />
+            <Show when={variants().length > 0}>
+              <ActionButton theme={ctx.theme} label={`◇${currentVariant() ?? "auto"}`} compact onPress={() => void switchVariant()} />
+            </Show>
+            <ActionButton theme={ctx.theme} label="Compact+" variant="primary" compact onPress={openCompact} />
+            <ActionButton theme={ctx.theme} label="Plan" compact onPress={openPlan} />
+            <ActionButton theme={ctx.theme} label="Prompts" compact onPress={openPrompts} />
+            <ActionButton theme={ctx.theme} label="⚙" compact onPress={openExtSettings} />
+            <ActionButton theme={ctx.theme} label="⋯" compact onPress={() => void more()} />
+          </box>
         </box>
       </Show>
     </box>
