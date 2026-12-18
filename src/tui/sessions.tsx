@@ -43,6 +43,17 @@ export function SessionsTab(props: {
 
     const sessions = (ctx.data.session.list() ?? []).filter((session: any) => !session.parentID)
     const grouped = new Map<string, SessionGroup>()
+
+    // Incluir también proyectos conocidos aunque temporalmente tengan 0 sesiones
+    for (const project of projects) {
+      const directory = String(project.canonical ?? "")
+      const key = String(project.id ?? directory)
+      if (!key) continue
+      const label = shortText(project.name, baseName(directory) || "Proyecto")
+      if (query && !`${label} ${directory}`.toLowerCase().includes(query)) continue
+      grouped.set(key, { key, label, path: directory, sessions: [] })
+    }
+
     for (const session of sessions) {
       const project = projectByID.get(String(session.projectID))
       const directory = session.location?.directory ?? project?.canonical ?? ""
@@ -59,14 +70,14 @@ export function SessionsTab(props: {
       group.sessions.push(session)
     }
 
-    const list = [...grouped.values()]
+    const list = [...grouped.values()].filter((g) => g.sessions.length > 0 || !query)
     for (const group of list) {
       group.sessions.sort((left, right) => (right.time?.updated ?? 0) - (left.time?.updated ?? 0))
     }
     list.sort((left, right) => {
-      const byTime =
-        Math.max(...right.sessions.map((s: any) => s.time?.updated ?? 0)) -
-        Math.max(...left.sessions.map((s: any) => s.time?.updated ?? 0))
+      const maxTime = (g: SessionGroup) =>
+        g.sessions.length > 0 ? Math.max(...g.sessions.map((s: any) => s.time?.updated ?? 0)) : 0
+      const byTime = maxTime(right) - maxTime(left)
       return byTime !== 0 ? byTime : left.label.localeCompare(right.label)
     })
     return list
