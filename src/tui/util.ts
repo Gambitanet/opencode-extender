@@ -1,0 +1,118 @@
+import type { Plugin } from "@opencode/plugin/tui"
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Difiere la ejecución de una acción que abre un diálogo/popup un instante tras `mouseUp`,
+ * evitando que el propio evento de soltar el clic impacte en el backdrop del modal y lo cierre.
+ */
+export function deferAction(action: () => void, delayMs = 24): void {
+  setTimeout(() => {
+    try {
+      action()
+    } catch {
+      // los handlers propios muestran toast
+    }
+  }, delayMs)
+}
+
+/** Abre una sesión en una pestaña si están activas, o navega a ella. */
+export function openSession(ctx: Plugin.Context, sessionID: string): void {
+  if (ctx.ui.tabs.enabled()) {
+    const focused = ctx.ui.tabs.focus(sessionID)
+    if (focused) return
+  }
+  ctx.ui.router.navigate({ type: "session", sessionID })
+}
+
+export function sessionRoot(ctx: Plugin.Context, sessionID: string | undefined): string {
+  if (sessionID) {
+    const session = ctx.data.session.get(sessionID)
+    if (session?.location?.directory) return session.location.directory
+  }
+  if (ctx.location?.directory) return ctx.location.directory
+  return ctx.data.location.default()?.directory ?? ""
+}
+
+/** Sesión del chat activo: la pestaña activa si hay pestañas, o la ruta actual. */
+export function currentSessionID(ctx: Plugin.Context): string | undefined {
+  if (ctx.ui.tabs.enabled()) {
+    const active = ctx.ui.tabs.list().find((tab) => tab.active)
+    if (active?.sessionID) return active.sessionID
+  }
+  const route = ctx.ui.router.current()
+  return route.type === "session" ? route.sessionID : undefined
+}
+
+let lastClick: { key: string; at: number } | undefined
+
+/** OpenTUI no trae dblclick: dos pulsaciones izquierdas seguidas sobre la misma clave. */
+export function isDoubleClick(key: string, windowMs = 450): boolean {
+  const now = Date.now()
+  const hit = !!lastClick && lastClick.key === key && now - lastClick.at <= windowMs
+  lastClick = hit ? undefined : { key, at: now }
+  return hit
+}
+
+export function baseName(path: string): string {
+  const clean = path.replace(/[/\\]+$/, "")
+  const parts = clean.split(/[/\\]/)
+  return parts[parts.length - 1] || clean || "/"
+}
+
+export function joinPath(root: string, rel: string): string {
+  const base = root.replace(/[/\\]+$/, "")
+  const child = rel.replace(/^[/\\]+/, "")
+  return child ? `${base}/${child}` : base
+}
+
+export function shortText(value: string | undefined, fallback: string): string {
+  return value && value.trim() ? value.trim() : fallback
+}
+
+/** Convierte una ruta local absoluta en una URI `file://` válida para `session.prompt({ files })`. */
+export function pathToFileUri(filePath: string): string {
+  const normalized = filePath.replace(/\\/g, "/")
+  const withSlash = normalized.startsWith("/") ? normalized : `/${normalized}`
+  const encoded = withSlash
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/")
+  return `file://${encoded}`
+}
+
+export function formatTokens(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "0"
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
+  if (value >= 1000) return `${Math.round(value / 1000)}k`
+  return String(Math.round(value))
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B"
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${bytes} B`
+}
+
+export function formatCost(usd: number): string {
+  if (!Number.isFinite(usd) || usd <= 0) return "$0.00"
+  if (usd < 0.01) return `$${usd.toFixed(4)}`
+  return `$${usd.toFixed(2)}`
+}
+
+export function fileIcon(name: string, type: "file" | "directory"): string {
+  if (type === "directory") return "▸"
+  const ext = name.toLowerCase().split(".").pop() ?? ""
+  if (["png", "jpg", "jpeg", "webp", "gif", "svg", "bmp"].includes(ext)) return "▣"
+  if (ext === "pdf") return "▤"
+  if (["mp3", "wav", "ogg", "m4a", "flac"].includes(ext)) return "♪"
+  if (["mp4", "mkv", "webm", "mov"].includes(ext)) return "▶"
+  if (["zip", "tar", "gz", "7z", "rar"].includes(ext)) return "◈"
+  if (["ts", "tsx", "js", "jsx", "py", "rs", "go", "kt", "java", "c", "cpp", "sh"].includes(ext)) return "◇"
+  if (["json", "yaml", "yml", "toml", "xml", "csv", "env"].includes(ext)) return "≡"
+  if (["md", "txt", "log"].includes(ext)) return "¶"
+  return "·"
+}

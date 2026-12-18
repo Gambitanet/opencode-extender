@@ -1,0 +1,57 @@
+import type { Plugin } from "@opencode/plugin/tui"
+import type { TuiPlusClient } from "../rpc.js"
+import { openEditor } from "./editor-dialog.js"
+import { shortText } from "./util.js"
+
+/** Busca el último texto generado por el agente `plan` en los mensajes de la sesión. */
+async function planFromMessages(ctx: Plugin.Context, sessionID: string): Promise<string> {
+  try {
+    await ctx.data.session.message.sync(sessionID)
+  } catch {
+    return ""
+  }
+  const messages = ctx.data.session.message.list(sessionID) ?? []
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const entry = messages[i] as any
+    if (entry.type !== "assistant" || entry.agent !== "plan") continue
+    const content = Array.isArray(entry.content) ? entry.content : []
+    const text = content
+      .filter((part: any) => part?.type === "text" && typeof part.text === "string")
+      .map((part: any) => part.text)
+      .join("\n\n")
+      .trim()
+    if (text) return text
+  }
+  return ""
+}
+
+export async function openPlanPopup(
+  ctx: Plugin.Context,
+  rpc: TuiPlusClient,
+  sessionID: string,
+  root: string,
+): Promise<void> {
+  const title = shortText(ctx.data.session.get(sessionID)?.title, "Sesión")
+  let content = ""
+  let exists = false
+  try {
+    const plan = await rpc.getPlan({ root, sessionID })
+    content = plan.content
+    exists = plan.exists
+  } catch {
+    // fallback a mensajes
+  }
+  if (!exists) {
+    const derived = await planFromMessages(ctx, sessionID)
+    if (derived) content = derived
+  }
+  openEditor(ctx, {
+    title: `Plan · ${title}`,
+    initial: content,
+    hint: exists ? "Ctrl+S guardar · Esc cerrar" : "Sin plan guardado: escribe o edita y pulsa Ctrl+S",
+    onSave: async (value) => {
+      await rpc.savePlan({ root, sessionID, content: value })
+      return "Plan guardado ✓"
+    },
+  })
+}

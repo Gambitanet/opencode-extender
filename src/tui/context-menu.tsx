@@ -1,0 +1,129 @@
+import type { Plugin } from "@opencode/plugin/tui"
+import { BoxRenderable, MouseButton } from "@opentui/core"
+import { Portal, useTerminalDimensions } from "@opentui/solid"
+import { For, createSignal, onCleanup } from "solid-js"
+import { palette } from "./ui.js"
+import { deferAction } from "./util.js"
+
+export interface MenuEntry {
+  label: string
+  danger?: boolean
+  run: () => void
+}
+
+/** Menú flotante anclado al puntero; se abre con clic derecho y dispara en mouseUp diferido. */
+export function ContextMenu(props: {
+  context: Plugin.Context
+  title: string
+  x: number
+  y: number
+  items: MenuEntry[]
+  onClose: () => void
+}) {
+  const c = palette(props.context.theme)
+  const dimensions = useTerminalDimensions()
+  const [index, setIndex] = createSignal(0)
+  const [armedIndex, setArmedIndex] = createSignal<number | undefined>(undefined)
+
+  const width = () =>
+    Math.min(Math.max(props.title.length + 2, ...props.items.map((item) => item.label.length)) + 6, Math.max(20, dimensions().width - 2))
+  const height = () => props.items.length + 2
+  const left = () => Math.max(1, Math.min(props.x, dimensions().width - width() - 1))
+  const top = () => Math.max(1, Math.min(props.y, dimensions().height - height() - 1))
+
+  const run = (entry: MenuEntry | undefined) => {
+    props.onClose()
+    if (entry) deferAction(entry.run, 24)
+  }
+
+  onCleanup(props.context.keymap.mode.push("menu"))
+  props.context.keymap.layer(() => ({
+    mode: "menu",
+    commands: [
+      { bind: "escape,ctrl+c", title: "Cerrar menú", group: "TUI Plus", run: props.onClose },
+      { bind: "up,k", title: "Acción anterior", group: "TUI Plus", run: () => setIndex((i) => Math.max(0, i - 1)) },
+      {
+        bind: "down,j",
+        title: "Acción siguiente",
+        group: "TUI Plus",
+        run: () => setIndex((i) => Math.min(props.items.length - 1, i + 1)),
+      },
+      { bind: "return", title: "Ejecutar acción", group: "TUI Plus", run: () => run(props.items[index()]) },
+    ],
+  }))
+
+  return (
+    <Portal
+      ref={(container) => {
+        if (!(container instanceof BoxRenderable)) return
+        container.position = "absolute"
+        container.left = 0
+        container.top = 0
+        container.zIndex = 2600
+      }}
+    >
+      <box
+        position="absolute"
+        left={0}
+        top={0}
+        width={dimensions().width}
+        height={dimensions().height}
+        zIndex={2600}
+        onMouseDown={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+        }}
+        onMouseUp={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          props.onClose()
+        }}
+      >
+        <box
+          position="absolute"
+          left={left()}
+          top={top()}
+          width={width()}
+          height={height()}
+          zIndex={2601}
+          flexDirection="column"
+          border
+          borderStyle="rounded"
+          borderColor={c.border}
+          backgroundColor={c.bgHigh}
+          title={` ${props.title} `}
+        >
+          <For each={props.items}>
+            {(entry, i) => (
+              <box
+                flexDirection="row"
+                height={1}
+                paddingLeft={1}
+                paddingRight={1}
+                backgroundColor={i() === index() ? c.bgActive : undefined}
+                onMouseOver={() => setIndex(i())}
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (event.button === MouseButton.LEFT) setArmedIndex(i())
+                }}
+                onMouseUp={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const armed = armedIndex()
+                  setArmedIndex(undefined)
+                  if (event.button === MouseButton.LEFT && armed === i()) run(entry)
+                  if (event.button === MouseButton.RIGHT) props.onClose()
+                }}
+              >
+                <text fg={entry.danger ? c.error : c.text} wrapMode="none" truncate>
+                  {entry.label}
+                </text>
+              </box>
+            )}
+          </For>
+        </box>
+      </box>
+    </Portal>
+  )
+}

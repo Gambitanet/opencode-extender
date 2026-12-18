@@ -1,0 +1,227 @@
+import { constants } from "node:fs"
+import { access, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises"
+import { homedir } from "node:os"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import type { BrowseEntry, BrowseResult, FsEntry } from "../rpc.js"
+
+export function jsonSafe<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+export function expandHome(value: string): string {
+  const trimmed = value.trim()
+  if (trimmed === "~") return homedir()
+  if (trimmed.startsWith("~/")) return join(homedir(), trimmed.slice(2))
+  return trimmed
+}
+
+export function configDir(): string {
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode")
+}
+
+/** Resuelve `rel` dentro de `root` y rechaza cualquier ruta que escape de la raíz. */
+export function resolveInside(root: string, rel: string): { root: string; target: string } {
+  const base = resolve(expandHome(root || "."))
+  const target = resolve(base, (rel || "").replace(/^[/\\]+/, ""))
+  if (target !== base && !target.startsWith(base + sep)) {
+    throw new Error("Ruta fuera del proyecto")
+  }
+  return { root: base, target }
+}
+
+function toRelative(root: string, target: string): string {
+  const rel = relative(root, target)
+  if (!rel) return ""
+  return sep === "\\" ? rel.split(sep).join("/") : rel
+}
+
+export async function listDir(root: string, rel: string): Promise<{ entries: FsEntry[] }> {
+  const { root: base, target } = resolveInside(root, rel || "")
+  const dirents = await readdir(target, { withFileTypes: true })
+  const entries: FsEntry[] = []
+  for (const dirent of dirents) {
+    if (dirent.name === ".git") continue
+    const child = join(target, dirent.name)
+    let type: "file" | "directory" = dirent.isDirectory() ? "directory" : "file"
+    let size: number | undefined
+    try {
+      const info = await stat(child)
+      type = info.isDirectory() ? "directory" : "file"
+      if (type === "file") size = info.size
+    } catch {
+      // enlaces rotos o sin permiso
+    }
+    const entry: FsEntry = { name: dirent.name, path: toRelative(base, child), type }
+    if (size !== undefined) entry.size = size
+    entries.push(entry)
+  }
+  entries.sort((left, right) => {
+    if (left.type !== right.type) return left.type === "directory" ? -1 : 1
+    return left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: "base" })
+  })
+  return jsonSafe({ entries })
+}
+
+/** Explorador de archivos libre para el popup navegador (+) de adjuntar archivos al chat. */
+export async function browseDir(directory: string, showHidden = false): Promise<BrowseResult> {
+  const home = homedir()
+  const target = resolve(expandHome(directory || home))
+  const info = await stat(target)
+  const dir = info.isDirectory() ? target : dirname(target)
+  const dirents = await readdir(dir, { withFileTypes: true })
+  const entries: BrowseEntry[] = []
+
+  for (const dirent of dirents) {
+    const hidden = dirent.name.startsWith(".")
+    if (hidden && !showHidden) continue
+    const full = join(dir, dirent.name)
+    let type: "file" | "directory" = dirent.isDirectory() ? "directory" : "file"
+    let size = 0
+    try {
+      const st = await stat(full)
+      type = st.isDirectory() ? "directory" : "file"
+      size = type === "file" ? st.size : 0
+    } catch {
+      continue
+    }
+    entries.push({ name: dirent.name, path: full, type, size, hidden })
+  }
+
+  entries.sort((left, right) => {
+    if (left.type !== right.type) return left.type === "directory" ? -1 : 1
+    return left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: "base" })
+  })
+
+  const parentDir = dirname(dir)
+  return jsonSafe({
+    directory: dir,
+    parent: parentDir !== dir ? parentDir : null,
+    home,
+    entries,
+  })
+}
+
+export async function readTextFile(root: string, rel: string): Promise<{ content: string; binary?: boolean; size: number }> {
+  const { target } = resolveInside(root, rel)
+  const info = await stat(target)
+  if (!info.isFile()) throw new Error("No es un archivo")
+  const size = info.size
+  if (size > 1_500_000) return { content: "", binary: true, size }
+  const buffer = await readFile(target)
+  if (buffer.includes(0)) return { content: "", binary: true, size }
+  return { content: buffer.toString("utf8"), size }
+}
+
+export async function writeTextFile(root: string, rel: string, content: string): Promise<{ path: string }> {
+  const { target } = resolveInside(root, rel)
+  await mkdir(dirname(target), { recursive: true })
+  await writeFile(target, content, "utf8")
+  return { path: rel }
+}
+
+export async function makeDir(root: string, rel: string): Promise<{ path: string }> {
+  const { target } = resolveInside(root, rel)
+  await mkdir(target, { recursive: true })
+  return { path: rel }
+}
+
+export async function renamePath(root: string, from: string, to: string): Promise<{ path: string }> {
+  const source = resolveInside(root, from)
+  const destination = resolveInside(root, to)
+  if (source.target === source.root) throw new Error("No se puede renombrar la raíz del proyecto")
+  await mkdir(dirname(destination.target), { recursive: true })
+  await rename(source.target, destination.target)
+  return { path: to }
+}
+
+export async function removePath(root: string, rel: string): Promise<{ ok: boolean }> {
+  const { root: base, target } = resolveInside(root, rel)
+  if (target === base) throw new Error("No se puede borrar la raíz del proyecto")
+  await rm(target, { recursive: true, force: false })
+  return { ok: true }
+}
+
+export async function createProjectDir(directory: string): Promise<{ directory: string }> {
+  const target = resolve(expandHome(directory))
+  if (!isAbsolute(target)) throw new Error("La ruta debe ser absoluta")
+  await mkdir(target, { recursive: true })
+  return { directory: target }
+}
+
+function safeSessionID(sessionID: string): string {
+  const cleaned = sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")
+  if (!cleaned) throw new Error("Sesión inválida")
+  return cleaned
+}
+
+function projectPlanPath(root: string, sessionID: string): string {
+  return join(resolve(expandHome(root || ".")), ".opencode", "plans", `${safeSessionID(sessionID)}.md`)
+}
+
+function globalPlanPath(sessionID: string): string {
+  return join(homedir(), ".opencode", "plan", `${safeSessionID(sessionID)}.md`)
+}
+
+export async function pathExists(path: string): Promise<boolean> {
+  try {
+    await access(path, constants.F_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function getPlan(root: string, sessionID: string): Promise<{ exists: boolean; content: string; path: string }> {
+  const id = safeSessionID(sessionID)
+  const candidates: string[] = []
+  if (root) candidates.push(projectPlanPath(root, id))
+  candidates.push(globalPlanPath(id))
+  for (const candidate of candidates) {
+    if (await pathExists(candidate)) {
+      const content = await readFile(candidate, "utf8")
+      return { exists: true, content, path: candidate }
+    }
+  }
+  return { exists: false, content: "", path: candidates[0] ?? globalPlanPath(id) }
+}
+
+export async function savePlan(root: string, sessionID: string, content: string): Promise<{ path: string }> {
+  const id = safeSessionID(sessionID)
+  const target = root ? projectPlanPath(root, id) : globalPlanPath(id)
+  await mkdir(dirname(target), { recursive: true })
+  await writeFile(target, content, "utf8")
+  return { path: target }
+}
+
+export function slugify(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+}
+
+export async function createSkill(input: {
+  root: string
+  scope: "global" | "project"
+  name: string
+  description?: string
+}): Promise<{ path: string }> {
+  const slug = slugify(input.name)
+  if (!slug) throw new Error("Nombre de skill inválido")
+  const title = input.name.trim() || slug
+  const description = (input.description ?? "").trim() || `Skill ${title}`
+  const base =
+    input.scope === "project"
+      ? join(resolve(expandHome(input.root || ".")), ".opencode", "skills")
+      : join(configDir(), "skills")
+  const dir = join(base, slug)
+  const target = join(dir, "SKILL.md")
+  if (await pathExists(target)) throw new Error(`La skill "${slug}" ya existe`)
+  await mkdir(dir, { recursive: true })
+  const body = `---\nname: ${slug}\ndescription: ${description.replace(/\r?\n/g, " ")}\n---\n\n# ${title}\n\n${description}\n`
+  await writeFile(target, body, "utf8")
+  return { path: target }
+}

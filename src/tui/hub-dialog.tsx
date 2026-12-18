@@ -1,0 +1,295 @@
+import type { Plugin } from "@opencode/plugin/tui"
+import type { HubItem, TuiPlusClient } from "../rpc.js"
+import { errorMessage } from "./util.js"
+
+/** Busca Skills en internet (skills.sh + GitHub) e instala la elegida directamente sin npx. */
+export async function openOnlineSkillSearch(
+  ctx: Plugin.Context,
+  rpc: TuiPlusClient,
+  root: string,
+  initialQuery = "",
+  onInstalled?: () => void,
+): Promise<void> {
+  const query =
+    initialQuery.trim() ||
+    (await ctx.ui.dialog.prompt({
+      title: "🌐 Buscar Skills en internet",
+      description: "Busca en skills.sh y GitHub (deja 'git', 'react', 'docker', 'android', etc.)",
+      placeholder: "Ej. react, git, android, pentest, python…",
+    }))
+  if (query === undefined) return
+  const cleanQuery = query.trim() || "agent"
+
+  ctx.ui.toast.show({ title: "Skills online", message: `Buscando "${cleanQuery}" en internet…`, variant: "info" })
+
+  let result: { items: HubItem[]; warnings: string[] }
+  try {
+    result = await rpc.hubSearch({ kind: "skill", query: cleanQuery, limit: 15 })
+  } catch (error) {
+    ctx.ui.toast.show({ title: "Error de búsqueda", message: errorMessage(error), variant: "error" })
+    return
+  }
+
+  if (result.items.length === 0) {
+    await ctx.ui.dialog.alert({
+      title: "Sin resultados de Skills",
+      message: result.warnings.join("\n") || `No se encontraron skills para "${cleanQuery}".`,
+    })
+    return
+  }
+
+  const byId = new Map(result.items.map((item) => [item.id, item]))
+  const picked = await ctx.ui.dialog.select<string>({
+    title: `🌐 Skills encontradas (${result.items.length}) · "${cleanQuery}"`,
+    placeholder: "Filtra resultados… Enter para instalar",
+    options: result.items.map((item) => ({
+      title: `[${item.source}] ${item.title}`,
+      value: item.id,
+      description: `${item.description}${item.detail ? ` · ${item.detail}` : ""}`,
+      category: item.source.toUpperCase(),
+    })),
+    search: (text, opts) => {
+      const needle = text.trim().toLowerCase()
+      if (!needle) return opts
+      return opts.filter(
+        (opt) => opt.title.toLowerCase().includes(needle) || (opt.description ?? "").toLowerCase().includes(needle),
+      )
+    },
+    actions: [
+      {
+        bind: "ctrl+d",
+        title: "Detalles",
+        onTrigger: (id) => {
+          const item = byId.get(id)
+          if (item) {
+            void ctx.ui.dialog.alert({
+              title: item.title,
+              message: `${item.description}\n\nFuente: ${item.source}\nRef: ${item.ref}\nWeb: ${item.url}`,
+            })
+          }
+        },
+      },
+    ],
+  })
+  if (!picked) return
+
+  const item = byId.get(picked)
+  if (!item) return
+
+  const scope = await ctx.ui.dialog.select<"global" | "project">({
+    title: `Instalar skill "${item.title}"`,
+    options: [
+      { title: "Global (~/.config/opencode/skills)", value: "global", description: "Disponible en todos los proyectos" },
+      ...(root ? [{ title: "Solo este proyecto (.opencode/skills)", value: "project" as const, description: root }] : []),
+    ],
+    current: "global",
+  })
+  if (!scope) return
+
+  ctx.ui.toast.show({ title: "Instalando skill", message: `Descargando ${item.title}…`, variant: "info" })
+  try {
+    const installed = await rpc.hubInstallSkill({ item, scope, root })
+    if (installed.ok) {
+      if (root) {
+        ctx.data.location.skill.invalidate({ directory: root })
+        await ctx.data.location.skill.sync({ directory: root }).catch(() => undefined)
+      }
+      onInstalled?.()
+      ctx.ui.toast.show({ title: "Skill instalada ✓", message: installed.message, variant: "success", duration: 5000 })
+    } else {
+      ctx.ui.toast.show({ title: "No se pudo instalar", message: installed.message, variant: "warning", duration: 6000 })
+    }
+  } catch (error) {
+    ctx.ui.toast.show({ title: "Instalar skill", message: errorMessage(error), variant: "error" })
+  }
+}
+
+/** Busca servidores MCP en internet (Registro oficial MCP + npm) y los añade a OpenCode. */
+export async function openOnlineMcpSearch(
+  ctx: Plugin.Context,
+  rpc: TuiPlusClient,
+  root: string,
+  initialQuery = "",
+  onInstalled?: () => void,
+): Promise<void> {
+  const query =
+    initialQuery.trim() ||
+    (await ctx.ui.dialog.prompt({
+      title: "🌐 Buscar servidores MCP en internet",
+      description: "Busca en el Registro Oficial MCP (modelcontextprotocol.io) y npm",
+      placeholder: "Ej. github, postgres, notion, stripe, slack, browser…",
+    }))
+  if (query === undefined) return
+  const cleanQuery = query.trim()
+
+  ctx.ui.toast.show({
+    title: "MCP online",
+    message: cleanQuery ? `Buscando MCP "${cleanQuery}"…` : "Cargando registro oficial de MCP…",
+    variant: "info",
+  })
+
+  let result: { items: HubItem[]; warnings: string[] }
+  try {
+    result = await rpc.hubSearch({ kind: "mcp", query: cleanQuery, limit: 15 })
+  } catch (error) {
+    ctx.ui.toast.show({ title: "Error de búsqueda MCP", message: errorMessage(error), variant: "error" })
+    return
+  }
+
+  if (result.items.length === 0) {
+    await ctx.ui.dialog.alert({
+      title: "Sin resultados MCP",
+      message: result.warnings.join("\n") || `No se encontraron servidores MCP para "${cleanQuery}".`,
+    })
+    return
+  }
+
+  const byId = new Map(result.items.map((item) => [item.id, item]))
+  const picked = await ctx.ui.dialog.select<string>({
+    title: `🌐 Servidores MCP (${result.items.length})${cleanQuery ? ` · "${cleanQuery}"` : ""}`,
+    placeholder: "Filtra resultados… Enter para instalar",
+    options: result.items.map((item) => ({
+      title: `${item.compatible ? "＋" : "!"} [${item.source}] ${item.title}`,
+      value: item.id,
+      description: `${item.description}${item.detail ? ` · ${item.detail}` : ""}`,
+      category: item.mcpConfig?.type === "remote" ? "REMOTO" : item.mcpConfig?.type === "local" ? "LOCAL" : "MANUAL",
+    })),
+    search: (text, opts) => {
+      const needle = text.trim().toLowerCase()
+      if (!needle) return opts
+      return opts.filter(
+        (opt) => opt.title.toLowerCase().includes(needle) || (opt.description ?? "").toLowerCase().includes(needle),
+      )
+    },
+    actions: [
+      {
+        bind: "ctrl+d",
+        title: "Detalles",
+        onTrigger: (id) => {
+          const item = byId.get(id)
+          if (item) {
+            void ctx.ui.dialog.alert({
+              title: item.title,
+              message: `${item.description}\n\nTipo: ${item.detail ?? "-"}\nRef: ${item.ref}\nWeb: ${item.url}`,
+            })
+          }
+        },
+      },
+    ],
+  })
+  if (!picked) return
+
+  const item = byId.get(picked)
+  if (!item) return
+  if (!item.compatible || !item.mcpConfig) {
+    await ctx.ui.dialog.alert({
+      title: "Configuración manual requerida",
+      message: `${item.title} no publica URL remota ni paquete npm/pypi estándar.\nRevisa la documentación en:\n${item.url}`,
+    })
+    return
+  }
+
+  const scope = await ctx.ui.dialog.select<"global" | "project">({
+    title: `Instalar MCP "${item.title}"`,
+    options: [
+      { title: "Global (~/.config/opencode/opencode.json)", value: "global", description: "Disponible en todas tus sesiones" },
+      ...(root ? [{ title: "Solo este proyecto (opencode.json)", value: "project" as const, description: root }] : []),
+    ],
+    current: "global",
+  })
+  if (!scope) return
+
+  const mcpConfig: Record<string, unknown> =
+    item.mcpConfig.type === "remote"
+      ? { type: "remote", url: item.mcpConfig.url }
+      : { type: "local", command: item.mcpConfig.command }
+
+  try {
+    const saved = await rpc.hubInstallMcp({
+      name: item.title,
+      config: mcpConfig,
+      scope,
+      root,
+    })
+    if (!saved.ok) {
+      ctx.ui.toast.show({ title: "MCP", message: saved.message, variant: "error" })
+      return
+    }
+    // También lo registramos en caliente si la API experimental está disponible.
+    if (root) {
+      await ctx.client.experimental.mcp
+        .add({ server: saved.name, location: { directory: root }, config: mcpConfig as any })
+        .catch(() => undefined)
+      ctx.data.location.mcp.server.invalidate({ directory: root })
+      await ctx.data.location.mcp.server.sync({ directory: root }).catch(() => undefined)
+    }
+    onInstalled?.()
+    ctx.ui.toast.show({
+      title: "MCP instalado ✓",
+      message: `${saved.message}${item.mcpConfig.type === "remote" && item.mcpConfig.requiresHeaders?.length ? ` (requiere ${item.mcpConfig.requiresHeaders.join(", ")})` : ""}`,
+      variant: "success",
+      duration: 6000,
+    })
+  } catch (error) {
+    ctx.ui.toast.show({ title: "Instalar MCP", message: errorMessage(error), variant: "error" })
+  }
+}
+
+/** Permite añadir manualmente un MCP por URL remota o comando local. */
+export async function openManualMcpDialog(
+  ctx: Plugin.Context,
+  rpc: TuiPlusClient,
+  root: string,
+  onInstalled?: () => void,
+): Promise<void> {
+  const name = await ctx.ui.dialog.prompt({
+    title: "Nuevo MCP manual · nombre",
+    placeholder: "mi-servidor-mcp",
+  })
+  if (!name || !name.trim()) return
+
+  const kind = await ctx.ui.dialog.select<"remote" | "local">({
+    title: "Tipo de servidor MCP",
+    options: [
+      { title: "Remoto (HTTP / SSE / Streamable HTTP)", value: "remote" },
+      { title: "Local (comando: bunx / npx / uvx / node)", value: "local" },
+    ],
+  })
+  if (!kind) return
+
+  let config: Record<string, unknown>
+  if (kind === "remote") {
+    const url = await ctx.ui.dialog.prompt({
+      title: "URL del servidor MCP",
+      placeholder: "https://mcp.ejemplo.com/mcp",
+    })
+    if (!url || !url.trim()) return
+    config = { type: "remote", url: url.trim() }
+  } else {
+    const cmd = await ctx.ui.dialog.prompt({
+      title: "Comando completo (separado por espacios)",
+      placeholder: "bunx @modelcontextprotocol/server-filesystem /ruta",
+    })
+    if (!cmd || !cmd.trim()) return
+    config = { type: "local", command: cmd.trim().split(/\s+/) }
+  }
+
+  try {
+    const saved = await rpc.hubInstallMcp({ name: name.trim(), config, scope: "global", root })
+    if (saved.ok && root) {
+      await ctx.client.experimental.mcp
+        .add({ server: saved.name, location: { directory: root }, config: config as any })
+        .catch(() => undefined)
+      ctx.data.location.mcp.server.invalidate({ directory: root })
+      await ctx.data.location.mcp.server.sync({ directory: root }).catch(() => undefined)
+    }
+    onInstalled?.()
+    ctx.ui.toast.show({
+      title: saved.ok ? "MCP añadido ✓" : "Error MCP",
+      message: saved.message,
+      variant: saved.ok ? "success" : "error",
+    })
+  } catch (error) {
+    ctx.ui.toast.show({ title: "MCP manual", message: errorMessage(error), variant: "error" })
+  }
+}

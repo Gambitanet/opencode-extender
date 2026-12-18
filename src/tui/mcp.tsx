@@ -1,0 +1,206 @@
+import type { Plugin } from "@opencode/plugin/tui"
+import { MouseButton } from "@opentui/core"
+import { For, Show, createEffect, createMemo, createSignal, onMount } from "solid-js"
+import type { TuiPlusClient } from "../rpc.js"
+import { ActionButton, EmptyState } from "./components.js"
+import { ContextMenu, type MenuEntry } from "./context-menu.js"
+import { openManualMcpDialog, openOnlineMcpSearch } from "./hub-dialog.js"
+import { palette } from "./ui.js"
+import { errorMessage } from "./util.js"
+
+const STATUS_ICON: Record<string, string> = {
+  connected: "●",
+  pending: "◐",
+  disabled: "○",
+  failed: "✕",
+  needs_auth: "⚑",
+}
+
+function statusOf(server: any): string {
+  const value = server?.status
+  if (typeof value === "string") return value
+  if (value && typeof value === "object" && typeof value.status === "string") return value.status
+  return "unknown"
+}
+
+function statusLabel(raw: string): string {
+  if (raw === "connected") return "ok"
+  if (raw === "needs_auth") return "auth"
+  if (raw === "failed") return "error"
+  if (raw === "disabled") return "off"
+  return raw
+}
+
+export function McpTab(props: { context: Plugin.Context; rpc: TuiPlusClient; root: string; query: string }) {
+  const ctx = props.context
+  const c = palette(ctx.theme)
+  const location = createMemo(() => ({ directory: props.root }))
+  const [menu, setMenu] = createSignal<{ title: string; x: number; y: number; items: MenuEntry[] }>()
+
+  const sync = () => {
+    if (!props.root) return
+    void ctx.data.location.mcp.server.sync(location()).catch(() => undefined)
+  }
+
+  onMount(sync)
+  createEffect(() => {
+    void props.root
+    sync()
+  })
+
+  const servers = createMemo(() => {
+    const list = ctx.data.location.mcp.server.list(location()) ?? []
+    const query = props.query.trim().toLowerCase()
+    return list.filter((server: any) => {
+      if (!query) return true
+      const text = `${server.name ?? ""} ${server.title ?? ""} ${statusOf(server)}`
+      return text.toLowerCase().includes(query)
+    })
+  })
+
+  const toggle = async (server: any) => {
+    const name = String(server.name)
+    const status = statusOf(server)
+    try {
+      if (status === "connected" || status === "pending") {
+        await ctx.client.experimental.mcp.disconnect({ server: name, location: location() })
+        ctx.ui.toast.show({ message: `MCP ${name} desconectado`, variant: "info" })
+      } else {
+        await ctx.client.experimental.mcp.connect({ server: name, location: location() })
+        ctx.ui.toast.show({ message: `MCP ${name} conectado`, variant: "success" })
+      }
+      ctx.data.location.mcp.server.invalidate(location())
+      sync()
+    } catch (error) {
+      ctx.ui.toast.show({ title: "MCP", message: errorMessage(error), variant: "error" })
+    }
+  }
+
+  const removeServer = async (server: any) => {
+    const name = String(server.name)
+    const ok = await ctx.ui.dialog.confirm({
+      title: "Eliminar MCP",
+      message: `¿Quitar el servidor MCP "${name}" de opencode.json?`,
+      label: { confirm: "Eliminar", cancel: "Cancelar" },
+    })
+    if (!ok) return
+    try {
+      const res = await props.rpc.hubRemoveMcp({ name, scope: "global", root: props.root })
+      await ctx.client.experimental.mcp.remove({ server: name, location: location() }).catch(() => undefined)
+      ctx.data.location.mcp.server.invalidate(location())
+      sync()
+      ctx.ui.toast.show({ message: res.message, variant: res.ok ? "info" : "warning" })
+    } catch (error) {
+      ctx.ui.toast.show({ title: "Eliminar MCP", message: errorMessage(error), variant: "error" })
+    }
+  }
+
+  const iconColor = (status: string) => {
+    if (status === "connected") return c.success
+    if (status === "failed") return c.error
+    if (status === "needs_auth" || status === "pending") return c.warning
+    return c.muted
+  }
+
+  const actionsFor = (server: any): MenuEntry[] => {
+    const st = statusOf(server)
+    return [
+      { label: st === "connected" ? "Desconectar" : "Conectar", run: () => void toggle(server) },
+      { label: "Eliminar de configuración…", danger: true, run: () => void removeServer(server) },
+    ]
+  }
+
+  return (
+    <box flexDirection="column" width="100%" gap={1}>
+      <box flexDirection="row" gap={1} height={1} flexShrink={0} flexWrap="wrap">
+        <ActionButton
+          theme={ctx.theme}
+          label="🌐 Buscar MCP"
+          variant="primary"
+          onPress={() => void openOnlineMcpSearch(ctx, props.rpc, props.root, props.query, sync)}
+        />
+        <ActionButton
+          theme={ctx.theme}
+          label="+ Manual"
+          onPress={() => void openManualMcpDialog(ctx, props.rpc, props.root, sync)}
+        />
+        <ActionButton theme={ctx.theme} label="↻" onPress={sync} />
+      </box>
+
+      <Show when={servers().length === 0}>
+        <EmptyState
+          theme={ctx.theme}
+          message={
+            props.query.trim()
+              ? `Sin MCP locales para "${props.query}". Pulsa "🌐 Buscar MCP" para buscar en internet.`
+              : "No hay servidores MCP. Pulsa 🌐 Buscar MCP para añadir desde internet."
+          }
+        />
+      </Show>
+
+      <box flexDirection="column" width="100%">
+        <For each={servers()}>
+          {(server: any) => {
+            const status = () => statusOf(server)
+            return (
+              <box
+                flexDirection="row"
+                height={1}
+                paddingLeft={1}
+                paddingRight={1}
+                onMouseDown={(event) => {
+                  if (event.button === MouseButton.RIGHT) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    setMenu({ title: String(server.name ?? "MCP"), x: event.x, y: event.y, items: actionsFor(server) })
+                    return
+                  }
+                  if (event.button !== MouseButton.LEFT) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                }}
+                onMouseUp={(event) => {
+                  if (event.button !== MouseButton.LEFT) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  void toggle(server)
+                }}
+              >
+                <text fg={iconColor(status())} wrapMode="none" flexShrink={0}>
+                  {`${STATUS_ICON[status()] ?? "○"} `}
+                </text>
+                <text fg={c.text} wrapMode="none" truncate flexGrow={1} minWidth={0}>
+                  {String(server.name ?? "")}
+                </text>
+                <text fg={iconColor(status())} wrapMode="none" flexShrink={0}>
+                  {` ${statusLabel(status())}`}
+                </text>
+              </box>
+            )
+          }}
+        </For>
+      </box>
+
+      <Show when={servers().length > 0}>
+        <box paddingLeft={1}>
+          <text fg={c.faint} wrapMode="none" truncate>
+            clic: conectar · clic der.: opciones
+          </text>
+        </box>
+      </Show>
+
+      <Show when={menu()}>
+        {(value) => (
+          <ContextMenu
+            context={ctx}
+            title={value().title}
+            x={value().x}
+            y={value().y}
+            items={value().items}
+            onClose={() => setMenu(undefined)}
+          />
+        )}
+      </Show>
+    </box>
+  )
+}
