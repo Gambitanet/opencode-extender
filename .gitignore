@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.opencode/
 *.log
 *.bak*
 .DS_Store
