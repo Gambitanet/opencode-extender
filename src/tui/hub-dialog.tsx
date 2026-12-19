@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import type { ExtenderClient, HubItem, HubSearchResult } from "../rpc.js"
-import { tr, type UiLanguagePref } from "./i18n.js"
+import { getActiveLanguagePref, tr, type UiLanguagePref } from "./i18n.js"
 import { errorMessage, filterSelectOptions } from "./util.js"
 
 /** Busca Skills en internet (skills.sh, ClawHub, repos oficiales, GitHub y npm) e instala sin npx. */
@@ -14,7 +14,7 @@ export async function openOnlineSkillSearch(
   limit = 25,
   lang?: UiLanguagePref,
 ): Promise<void> {
-  const L = (en: string, es: string) => tr(lang, en, es)
+  const L = (en: string, es: string) => tr(lang ?? getActiveLanguagePref(), en, es)
   const query =
     directSearch || initialQuery.trim()
       ? initialQuery.trim()
@@ -30,7 +30,7 @@ export async function openOnlineSkillSearch(
   const cleanQuery = query.trim() || "agent"
 
   ctx.ui.toast.show({
-    title: "Skills online",
+    title: L("Skills online", "Skills online"),
     message: L(`Searching "${cleanQuery}" across 5 sources…`, `Buscando "${cleanQuery}" en 5 fuentes…`),
     variant: "info",
   })
@@ -39,14 +39,20 @@ export async function openOnlineSkillSearch(
   try {
     result = await rpc.hubSearch({ kind: "skill", query: cleanQuery, limit })
   } catch (error) {
-    ctx.ui.toast.show({ title: "Error de búsqueda", message: errorMessage(error), variant: "error" })
+    ctx.ui.toast.show({
+      title: L("Search error", "Error de búsqueda"),
+      message: errorMessage(error),
+      variant: "error",
+    })
     return
   }
 
   if (result.items.length === 0) {
     await ctx.ui.dialog.alert({
-      title: "Sin resultados de Skills",
-      message: result.warnings.join("\n") || `No se encontraron skills para "${cleanQuery}".`,
+      title: L("No Skill results", "Sin resultados de Skills"),
+      message:
+        result.warnings.join("\n") ||
+        L(`No skills found for "${cleanQuery}".`, `No se encontraron skills para "${cleanQuery}".`),
     })
     return
   }
@@ -55,7 +61,10 @@ export async function openOnlineSkillSearch(
   const srcLabel = result.sources.length ? ` · ${result.sources.join(", ")}` : ""
   const picked = await ctx.ui.dialog.select<string>({
     title: `🌐 Skills (${result.items.length}) · "${cleanQuery}"${srcLabel}`,
-    placeholder: "Filtra resultados… ↑↓ mover · Enter instalar · Ctrl+D detalles · Esc salir",
+    placeholder: L(
+      "Filter results… ↑↓ move · Enter install · Ctrl+D details · Esc exit",
+      "Filtra resultados… ↑↓ mover · Enter instalar · Ctrl+D detalles · Esc salir",
+    ),
     options: result.items.map((item) => ({
       title: `[${item.source}] ${item.title}`,
       value: item.id,
@@ -66,13 +75,13 @@ export async function openOnlineSkillSearch(
     actions: [
       {
         bind: "ctrl+d",
-        title: "Detalles",
+        title: L("Details", "Detalles"),
         onTrigger: (id) => {
           const item = byId.get(id)
           if (item) {
             void ctx.ui.dialog.alert({
               title: item.title,
-              message: `${item.description}\n\nFuente: ${item.source}\nRef: ${item.ref}\nWeb: ${item.url}`,
+              message: `${item.description}\n\n${L("Source", "Fuente")}: ${item.source}\nRef: ${item.ref}\nWeb: ${item.url}`,
             })
           }
         },
@@ -85,16 +94,32 @@ export async function openOnlineSkillSearch(
   if (!item) return
 
   const scope = await ctx.ui.dialog.select<"global" | "project">({
-    title: `Instalar skill "${item.title}"`,
+    title: L(`Install skill "${item.title}"`, `Instalar skill "${item.title}"`),
     options: [
-      { title: "Global (~/.config/opencode/skills)", value: "global", description: "Disponible en todos los proyectos" },
-      ...(root ? [{ title: "Solo este proyecto (.opencode/skills)", value: "project" as const, description: root }] : []),
+      {
+        title: L("Global (~/.config/opencode/skills)", "Global (~/.config/opencode/skills)"),
+        value: "global",
+        description: L("Available in all projects", "Disponible en todos los proyectos"),
+      },
+      ...(root
+        ? [
+            {
+              title: L("This project only (.opencode/skills)", "Solo este proyecto (.opencode/skills)"),
+              value: "project" as const,
+              description: root,
+            },
+          ]
+        : []),
     ],
     current: "global",
   })
   if (!scope) return
 
-  ctx.ui.toast.show({ title: "Instalando skill", message: `Descargando ${item.title}…`, variant: "info" })
+  ctx.ui.toast.show({
+    title: L("Installing skill", "Instalando skill"),
+    message: L(`Downloading ${item.title}…`, `Descargando ${item.title}…`),
+    variant: "info",
+  })
   try {
     const installed = await rpc.hubInstallSkill({ item, scope, root })
     if (installed.ok) {
@@ -103,12 +128,26 @@ export async function openOnlineSkillSearch(
         await ctx.data.location.skill.sync({ directory: root }).catch(() => undefined)
       }
       onInstalled?.()
-      ctx.ui.toast.show({ title: "Skill instalada ✓", message: installed.message, variant: "success", duration: 5000 })
+      ctx.ui.toast.show({
+        title: L("Skill installed ✓", "Skill instalada ✓"),
+        message: installed.message,
+        variant: "success",
+        duration: 5000,
+      })
     } else {
-      ctx.ui.toast.show({ title: "No se pudo instalar", message: installed.message, variant: "warning", duration: 6000 })
+      ctx.ui.toast.show({
+        title: L("Install failed", "No se pudo instalar"),
+        message: installed.message,
+        variant: "warning",
+        duration: 6000,
+      })
     }
   } catch (error) {
-    ctx.ui.toast.show({ title: "Instalar skill", message: errorMessage(error), variant: "error" })
+    ctx.ui.toast.show({
+      title: L("Install skill", "Instalar skill"),
+      message: errorMessage(error),
+      variant: "error",
+    })
   }
 }
 
@@ -123,7 +162,7 @@ export async function openOnlineMcpSearch(
   limit = 25,
   lang?: UiLanguagePref,
 ): Promise<void> {
-  const L = (en: string, es: string) => tr(lang, en, es)
+  const L = (en: string, es: string) => tr(lang ?? getActiveLanguagePref(), en, es)
   const query =
     directSearch || initialQuery.trim()
       ? initialQuery.trim()
@@ -139,7 +178,7 @@ export async function openOnlineMcpSearch(
   const cleanQuery = query.trim()
 
   ctx.ui.toast.show({
-    title: "MCP online",
+    title: L("MCP online", "MCP online"),
     message: cleanQuery
       ? L(`Searching MCP "${cleanQuery}" across 5 sources…`, `Buscando MCP "${cleanQuery}" en 5 fuentes…`)
       : L("Loading MCP servers from 5 sources…", "Cargando servidores MCP desde 5 fuentes…"),
@@ -150,14 +189,20 @@ export async function openOnlineMcpSearch(
   try {
     result = await rpc.hubSearch({ kind: "mcp", query: cleanQuery, limit })
   } catch (error) {
-    ctx.ui.toast.show({ title: "Error de búsqueda MCP", message: errorMessage(error), variant: "error" })
+    ctx.ui.toast.show({
+      title: L("MCP search error", "Error de búsqueda MCP"),
+      message: errorMessage(error),
+      variant: "error",
+    })
     return
   }
 
   if (result.items.length === 0) {
     await ctx.ui.dialog.alert({
-      title: "Sin resultados MCP",
-      message: result.warnings.join("\n") || `No se encontraron servidores MCP para "${cleanQuery}".`,
+      title: L("No MCP results", "Sin resultados MCP"),
+      message:
+        result.warnings.join("\n") ||
+        L(`No MCP servers found for "${cleanQuery}".`, `No se encontraron servidores MCP para "${cleanQuery}".`),
     })
     return
   }
@@ -166,31 +211,34 @@ export async function openOnlineMcpSearch(
   const srcLabel = result.sources.length ? ` · ${result.sources.join(", ")}` : ""
   const picked = await ctx.ui.dialog.select<string>({
     title: `🌐 MCP (${result.items.length})${cleanQuery ? ` · "${cleanQuery}"` : ""}${srcLabel}`,
-    placeholder: "Filtra resultados… ↑↓ mover · Enter instalar · Ctrl+D detalles · Esc salir",
+    placeholder: L(
+      "Filter results… ↑↓ move · Enter install · Ctrl+D details · Esc exit",
+      "Filtra resultados… ↑↓ mover · Enter instalar · Ctrl+D detalles · Esc salir",
+    ),
     options: result.items.map((item) => ({
       title: `${item.compatible ? "+" : "!"} [${item.source}] ${item.title}`,
       value: item.id,
       description: `${item.description}${item.detail ? ` · ${item.detail}` : ""}`,
       category:
         item.mcpConfig?.type === "remote"
-          ? "REMOTO"
+          ? L("REMOTE", "REMOTO")
           : item.mcpConfig?.type === "local"
-            ? "LOCAL"
+            ? L("LOCAL", "LOCAL")
             : item.mcpRepo
-              ? "GITHUB / AUTO"
-              : "MANUAL",
+              ? L("GITHUB / AUTO", "GITHUB / AUTO")
+              : L("MANUAL", "MANUAL"),
     })),
     search: (text, opts) => filterSelectOptions(text, opts),
     actions: [
       {
         bind: "ctrl+d",
-        title: "Detalles",
+        title: L("Details", "Detalles"),
         onTrigger: (id) => {
           const item = byId.get(id)
           if (item) {
             void ctx.ui.dialog.alert({
               title: item.title,
-              message: `${item.description}\n\nFuente: ${item.source}\nTipo: ${item.detail ?? "-"}\nRef: ${item.ref}\nWeb: ${item.url}`,
+              message: `${item.description}\n\n${L("Source", "Fuente")}: ${item.source}\n${L("Type", "Tipo")}: ${item.detail ?? "-"}\nRef: ${item.ref}\nWeb: ${item.url}`,
             })
           }
         },
@@ -207,25 +255,31 @@ export async function openOnlineMcpSearch(
   if (!resolvedConfig && item.mcpRepo) {
     ctx.ui.toast.show({
       title: "MCP",
-      message: `Inspeccionando ${item.mcpRepo.owner}/${item.mcpRepo.repo}…`,
+      message: L(
+        `Inspecting ${item.mcpRepo.owner}/${item.mcpRepo.repo}…`,
+        `Inspeccionando ${item.mcpRepo.owner}/${item.mcpRepo.repo}…`,
+      ),
       variant: "info",
     })
     const resolved = await rpc
       .hubResolveMcp({ item })
       .catch((): { ok: boolean; mcpConfig?: HubItem["mcpConfig"]; message?: string } => ({
         ok: false,
-        message: "No se pudo inspeccionar el repositorio",
+        message: L("Could not inspect the repository", "No se pudo inspeccionar el repositorio"),
       }))
     if (resolved.ok && resolved.mcpConfig) {
       resolvedConfig = resolved.mcpConfig
     } else {
       const manual = await ctx.ui.dialog.confirm({
-        title: "Configuración manual",
-        message: `${resolved.message ?? "No se encontró un paquete npm/pypi o endpoint remoto estándar."}\n\n¿Quieres introducir la URL o comando manualmente ahora?`,
-        label: { confirm: "Configurar manual", cancel: "Cancelar" },
+        title: L("Manual configuration", "Configuración manual"),
+        message: L(
+          `${resolved.message ?? "No standard npm/pypi package or remote endpoint found."}\n\nEnter the URL or command manually now?`,
+          `${resolved.message ?? "No se encontró un paquete npm/pypi o endpoint remoto estándar."}\n\n¿Quieres introducir la URL o comando manualmente ahora?`,
+        ),
+        label: { confirm: L("Configure manually", "Configurar manual"), cancel: L("Cancel", "Cancelar") },
       })
       if (manual) {
-        await openManualMcpDialog(ctx, rpc, root, onInstalled, item.title)
+        await openManualMcpDialog(ctx, rpc, root, onInstalled, item.title, lang)
       }
       return
     }
@@ -233,17 +287,32 @@ export async function openOnlineMcpSearch(
 
   if (!resolvedConfig) {
     await ctx.ui.dialog.alert({
-      title: "Configuración manual requerida",
-      message: `${item.title} no publica URL remota ni paquete npm/pypi estándar.\nRevisa la documentación en:\n${item.url}`,
+      title: L("Manual configuration required", "Configuración manual requerida"),
+      message: L(
+        `${item.title} does not publish a remote URL or standard npm/pypi package.\nCheck the docs at:\n${item.url}`,
+        `${item.title} no publica URL remota ni paquete npm/pypi estándar.\nRevisa la documentación en:\n${item.url}`,
+      ),
     })
     return
   }
 
   const scope = await ctx.ui.dialog.select<"global" | "project">({
-    title: `Instalar MCP "${item.title}"`,
+    title: L(`Install MCP "${item.title}"`, `Instalar MCP "${item.title}"`),
     options: [
-      { title: "Global (~/.config/opencode/opencode.json)", value: "global", description: "Disponible en todas tus sesiones" },
-      ...(root ? [{ title: "Solo este proyecto (opencode.json)", value: "project" as const, description: root }] : []),
+      {
+        title: L("Global (~/.config/opencode/opencode.json)", "Global (~/.config/opencode/opencode.json)"),
+        value: "global",
+        description: L("Available in all sessions", "Disponible en todas tus sesiones"),
+      },
+      ...(root
+        ? [
+            {
+              title: L("This project only (opencode.json)", "Solo este proyecto (opencode.json)"),
+              value: "project" as const,
+              description: root,
+            },
+          ]
+        : []),
     ],
     current: "global",
   })
@@ -274,13 +343,24 @@ export async function openOnlineMcpSearch(
     }
     onInstalled?.()
     ctx.ui.toast.show({
-      title: "MCP instalado ✓",
-      message: `${saved.message}${resolvedConfig.type === "remote" && resolvedConfig.requiresHeaders?.length ? ` (requiere ${resolvedConfig.requiresHeaders.join(", ")})` : ""}`,
+      title: L("MCP installed ✓", "MCP instalado ✓"),
+      message: `${saved.message}${
+        resolvedConfig.type === "remote" && resolvedConfig.requiresHeaders?.length
+          ? L(
+              ` (requires ${resolvedConfig.requiresHeaders.join(", ")})`,
+              ` (requiere ${resolvedConfig.requiresHeaders.join(", ")})`,
+            )
+          : ""
+      }`,
       variant: "success",
       duration: 6000,
     })
   } catch (error) {
-    ctx.ui.toast.show({ title: "Instalar MCP", message: errorMessage(error), variant: "error" })
+    ctx.ui.toast.show({
+      title: L("Install MCP", "Instalar MCP"),
+      message: errorMessage(error),
+      variant: "error",
+    })
   }
 }
 
@@ -291,19 +371,21 @@ export async function openManualMcpDialog(
   root: string,
   onInstalled?: () => void,
   defaultName = "",
+  lang?: UiLanguagePref,
 ): Promise<void> {
+  const L = (en: string, es: string) => tr(lang ?? getActiveLanguagePref(), en, es)
   const name = await ctx.ui.dialog.prompt({
-    title: "Nuevo MCP manual · nombre",
+    title: L("New manual MCP · name", "Nuevo MCP manual · nombre"),
     value: defaultName,
-    placeholder: "mi-servidor-mcp",
+    placeholder: "my-mcp-server",
   })
   if (!name || !name.trim()) return
 
   const kind = await ctx.ui.dialog.select<"remote" | "local">({
-    title: "Tipo de servidor MCP",
+    title: L("MCP server type", "Tipo de servidor MCP"),
     options: [
-      { title: "Remoto (HTTP / SSE / Streamable HTTP)", value: "remote" },
-      { title: "Local (comando: bunx / npx / uvx / node)", value: "local" },
+      { title: L("Remote (HTTP / SSE / Streamable HTTP)", "Remoto (HTTP / SSE / Streamable HTTP)"), value: "remote" },
+      { title: L("Local (command: bunx / npx / uvx / node)", "Local (comando: bunx / npx / uvx / node)"), value: "local" },
     ],
   })
   if (!kind) return
@@ -311,15 +393,15 @@ export async function openManualMcpDialog(
   let config: Record<string, unknown>
   if (kind === "remote") {
     const url = await ctx.ui.dialog.prompt({
-      title: "URL del servidor MCP",
-      placeholder: "https://mcp.ejemplo.com/mcp",
+      title: L("MCP server URL", "URL del servidor MCP"),
+      placeholder: "https://mcp.example.com/mcp",
     })
     if (!url || !url.trim()) return
     config = { type: "remote", url: url.trim() }
   } else {
     const cmd = await ctx.ui.dialog.prompt({
-      title: "Comando completo (separado por espacios)",
-      placeholder: "bunx @modelcontextprotocol/server-filesystem /ruta",
+      title: L("Full command (space-separated)", "Comando completo (separado por espacios)"),
+      placeholder: "bunx @modelcontextprotocol/server-filesystem /path",
     })
     if (!cmd || !cmd.trim()) return
     config = { type: "local", command: cmd.trim().split(/\s+/) }
@@ -336,11 +418,15 @@ export async function openManualMcpDialog(
     }
     onInstalled?.()
     ctx.ui.toast.show({
-      title: saved.ok ? "MCP añadido ✓" : "Error MCP",
+      title: saved.ok ? L("MCP added ✓", "MCP añadido ✓") : L("MCP error", "Error MCP"),
       message: saved.message,
       variant: saved.ok ? "success" : "error",
     })
   } catch (error) {
-    ctx.ui.toast.show({ title: "MCP manual", message: errorMessage(error), variant: "error" })
+    ctx.ui.toast.show({
+      title: L("Manual MCP", "MCP manual"),
+      message: errorMessage(error),
+      variant: "error",
+    })
   }
 }

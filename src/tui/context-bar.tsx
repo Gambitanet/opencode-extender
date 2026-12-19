@@ -7,7 +7,7 @@ import { createNewSession, hasKeymapCommand, openModelPicker, openNativeSettings
 import { openCompactionMenu } from "./compaction.js"
 import { ActionButton } from "./components.js"
 import { openFilePicker } from "./file-picker.js"
-import { tr } from "./i18n.js"
+import { setActiveLanguagePref, tr } from "./i18n.js"
 import { openPlanPopup } from "./plan.js"
 import { openPromptsDialog } from "./prompts.js"
 import { openExtenderSettings } from "./settings.js"
@@ -74,6 +74,8 @@ export function ContextBar(props: {
 }) {
   const ctx = props.context
   const c = palette(ctx.theme)
+  setActiveLanguagePref(props.prefs.language)
+  createEffect(() => setActiveLanguagePref(props.prefs.language))
   const L = (en: string, es: string) => tr(props.prefs.language, en, es)
 
   let anchorEl: any

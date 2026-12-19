@@ -3,12 +3,11 @@ import { MouseButton, type InputRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { For, Show, createMemo, createSignal, onMount } from "solid-js"
 import type { BrowseEntry, ExtenderClient } from "../rpc.js"
+import { MAX_ATTACH_BYTES, buildAttachmentPromptText, isAttachSizeAllowed } from "../shared.js"
 import { ActionButton, Divider } from "./components.js"
 import { tr, type UiLanguagePref } from "./i18n.js"
 import { palette } from "./ui.js"
 import { baseName, errorMessage, fileIcon, formatBytes, isDoubleClick, pathToFileUri } from "./util.js"
-
-const MAX_FILE_BYTES = 20 * 1024 * 1024
 
 export interface FilePickerOptions {
   sessionID?: string
@@ -49,22 +48,42 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
 
     const height = () => Math.max(16, Math.min(30, dimensions().height - 10))
 
+    const applyResult = (res: Awaited<ReturnType<ExtenderClient["browseDir"]>>) => {
+      setDir(res.directory)
+      setParent(res.parent)
+      setHome(res.home)
+      setEntries(res.entries)
+      setCursor(0)
+      setFilter("")
+      setFailure(undefined)
+    }
+
     const load = async (targetDir: string, hidden = showHidden()) => {
       setLoading(true)
       setFailure(undefined)
       try {
         const res = await rpc.browseDir({ directory: targetDir, showHidden: hidden })
-        setDir(res.directory)
-        setParent(res.parent)
-        setHome(res.home)
-        setEntries(res.entries)
-        setCursor(0)
-        setFilter("")
+        applyResult(res)
       } catch (error) {
         setFailure(errorMessage(error))
       } finally {
         setLoading(false)
       }
+    }
+
+    /** Prueba nombres localizados (p. ej. Downloads / Descargas) hasta encontrar una carpeta válida. */
+    const loadFirstAvailable = async (paths: string[]) => {
+      let lastError: unknown
+      for (const path of paths) {
+        try {
+          const res = await rpc.browseDir({ directory: path, showHidden: showHidden() })
+          applyResult(res)
+          return
+        } catch (error) {
+          lastError = error
+        }
+      }
+      setFailure(errorMessage(lastError) || L("Folder not found", "Carpeta no encontrada"))
     }
 
     onMount(() => {
@@ -84,10 +103,13 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
 
     const toggleSelect = (entry: BrowseEntry) => {
       if (isDirMode) return
-      if (entry.type === "file" && entry.size > MAX_FILE_BYTES) {
+      if (entry.type === "file" && !isAttachSizeAllowed(entry.size)) {
         ctx.ui.toast.show({
-          title: "Archivo demasiado grande",
-          message: `${entry.name} supera el límite de 20 MB (${formatBytes(entry.size)})`,
+          title: L("File too large", "Archivo demasiado grande"),
+          message: L(
+            `${entry.name} exceeds the 20 MB limit (${formatBytes(entry.size)})`,
+            `${entry.name} supera el límite de 20 MB (${formatBytes(entry.size)})`,
+          ),
           variant: "warning",
         })
         return
@@ -110,30 +132,39 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
       }
       const sid = options.sessionID
       if (!sid) {
-        ctx.ui.toast.show({ message: "Abre una sesión antes de adjuntar archivos", variant: "warning" })
+        ctx.ui.toast.show({
+          message: L("Open a session before attaching files", "Abre una sesión antes de adjuntar archivos"),
+          variant: "warning",
+        })
         return
       }
       let list = selected()
       if (list.length === 0) {
         const current = filtered()[cursor()]
         if (current && current.type === "file") {
-          if (current.size > MAX_FILE_BYTES) {
-            ctx.ui.toast.show({ message: "El archivo supera los 20 MB permitidos", variant: "warning" })
+          if (!isAttachSizeAllowed(current.size)) {
+            ctx.ui.toast.show({
+              message: L("The file exceeds the 20 MB limit", "El archivo supera los 20 MB permitidos"),
+              variant: "warning",
+            })
             return
           }
           list = [current]
         }
       }
       if (list.length === 0) {
-        ctx.ui.toast.show({ message: "Selecciona al menos un archivo para enviar", variant: "info" })
+        ctx.ui.toast.show({
+          message: L("Select at least one file to send", "Selecciona al menos un archivo para enviar"),
+          variant: "info",
+        })
         return
       }
 
       setSending(true)
       try {
         const userText = message().trim()
-        const names = list.map((f) => f.name).join(", ")
-        const promptText = userText || (list.length === 1 ? `Adjunto el archivo: ${names}` : `Adjunto ${list.length} archivos: ${names}`)
+        // El mensaje automático va en inglés (lo lee el modelo); el texto del usuario se respeta tal cual.
+        const promptText = userText || buildAttachmentPromptText(list.map((file) => file.name))
         const files = list.map((file) => {
           const uri = pathToFileUri(file.path)
           return {
@@ -149,12 +180,16 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
         })
         ctx.ui.dialog.clear()
         ctx.ui.toast.show({
-          title: "Adjunto enviado",
-          message: list.length === 1 ? list[0].name : `${list.length} archivos (${formatBytes(totalSize())})`,
+          title: L("Attachment sent", "Adjunto enviado"),
+          message: list.length === 1 ? list[0].name : L(`${list.length} files (${formatBytes(totalSize())})`, `${list.length} archivos (${formatBytes(totalSize())})`),
           variant: "success",
         })
       } catch (error) {
-        ctx.ui.toast.show({ title: "Error al enviar archivo", message: errorMessage(error), variant: "error" })
+        ctx.ui.toast.show({
+          title: L("Failed to send files", "Error al enviar archivo"),
+          message: errorMessage(error),
+          variant: "error",
+        })
       } finally {
         setSending(false)
       }
@@ -175,28 +210,28 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
       commands: [
         {
           id: "extender.picker.close",
-          title: "Cerrar navegador de archivos",
+          title: L("Close file browser", "Cerrar navegador de archivos"),
           group: "Extender",
           bind: "escape",
           run: () => ctx.ui.dialog.clear(),
         },
         {
           id: "extender.picker.up",
-          title: "Subir selección",
+          title: L("Move selection up", "Subir selección"),
           group: "Extender",
           bind: "up",
           run: () => setCursor((i) => Math.max(0, i - 1)),
         },
         {
           id: "extender.picker.down",
-          title: "Bajar selección",
+          title: L("Move selection down", "Bajar selección"),
           group: "Extender",
           bind: "down",
           run: () => setCursor((i) => Math.min(Math.max(0, filtered().length - 1), i + 1)),
         },
         {
           id: "extender.picker.enter",
-          title: "Abrir carpeta o marcar archivo",
+          title: L("Open folder or toggle file", "Abrir carpeta o marcar archivo"),
           group: "Extender",
           bind: "return",
           run: () => {
@@ -210,7 +245,7 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
         },
         {
           id: "extender.picker.tab",
-          title: "Cambiar foco (lista / filtro / mensaje)",
+          title: L("Switch focus (list / filter / message)", "Cambiar foco (lista / filtro / mensaje)"),
           group: "Extender",
           bind: "tab",
           run: () => {
@@ -227,7 +262,7 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
         },
         {
           id: "extender.picker.hidden",
-          title: "Mostrar u ocultar archivos ocultos",
+          title: L("Toggle hidden files", "Mostrar u ocultar archivos ocultos"),
           group: "Extender",
           bind: "ctrl+h",
           run: () => {
@@ -238,7 +273,7 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
         },
         {
           id: "extender.picker.parent",
-          title: "Subir a carpeta padre",
+          title: L("Go to parent folder", "Subir a carpeta padre"),
           group: "Extender",
           bind: "ctrl+u",
           run: () => {
@@ -248,7 +283,7 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
         },
         {
           id: "extender.picker.send",
-          title: "Enviar archivos seleccionados",
+          title: L("Send selected files", "Enviar archivos seleccionados"),
           group: "Extender",
           bind: "ctrl+enter,ctrl+s",
           run: () => void sendFiles(),
@@ -259,6 +294,16 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
     const jumpHome = (sub?: string) => {
       const base = home() || "~"
       void load(sub ? `${base}/${sub}` : base)
+    }
+
+    const jumpDownloads = () => {
+      const base = home() || "~"
+      void loadFirstAvailable([`${base}/Downloads`, `${base}/Descargas`])
+    }
+
+    const jumpDesktop = () => {
+      const base = home() || "~"
+      void loadFirstAvailable([`${base}/Desktop`, `${base}/Escritorio`])
     }
 
     return (
@@ -280,13 +325,13 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
         </box>
 
         <box flexDirection="row" gap={1} height={1} flexShrink={0} flexWrap="wrap">
-          <ActionButton theme={ctx.theme} label="↑ Subir" disabled={!parent()} onPress={() => parent() && void load(parent()!)} />
+          <ActionButton theme={ctx.theme} label={L("↑ Up", "↑ Subir")} disabled={!parent()} onPress={() => parent() && void load(parent()!)} />
           <Show when={options.initialDir}>
-            <ActionButton theme={ctx.theme} label="Proyecto" onPress={() => void load(options.initialDir)} />
+            <ActionButton theme={ctx.theme} label={L("Project", "Proyecto")} onPress={() => void load(options.initialDir)} />
           </Show>
           <ActionButton theme={ctx.theme} label="~ Home" onPress={() => jumpHome()} />
-          <ActionButton theme={ctx.theme} label="Descargas" onPress={() => jumpHome("Descargas")} />
-          <ActionButton theme={ctx.theme} label="Escritorio" onPress={() => jumpHome("Escritorio")} />
+          <ActionButton theme={ctx.theme} label={L("Downloads", "Descargas")} onPress={jumpDownloads} />
+          <ActionButton theme={ctx.theme} label={L("Desktop", "Escritorio")} onPress={jumpDesktop} />
           <ActionButton theme={ctx.theme} label="/tmp" onPress={() => void load("/tmp")} />
         </box>
 
@@ -314,7 +359,7 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
               setFilter(v)
               setCursor(0)
             }}
-            placeholder="Filtrar archivos o carpetas en este directorio…"
+            placeholder={L("Filter files or folders in this directory…", "Filtrar archivos o carpetas en este directorio…")}
             flexGrow={1}
             minWidth={0}
           />
@@ -330,7 +375,7 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
           paddingRight={1}
         >
           <Show when={loading()}>
-            <text fg={c.muted}>Cargando carpeta…</text>
+            <text fg={c.muted}>{L("Loading folder…", "Cargando carpeta…")}</text>
           </Show>
           <Show when={!loading() && failure()}>
             <text fg={c.error} wrapMode="word">
@@ -341,13 +386,13 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
             <scrollbox flexGrow={1} minHeight={0} width="100%" scrollY>
               <box flexDirection="column" width="100%">
                 <Show when={filtered().length === 0}>
-                  <text fg={c.muted}>Carpeta vacía o sin coincidencias.</text>
+                  <text fg={c.muted}>{L("Empty folder or no matches.", "Carpeta vacía o sin coincidencias.")}</text>
                 </Show>
                 <For each={filtered()}>
                   {(entry, idx) => {
                     const checked = () => isSelected(entry.path)
                     const active = () => cursor() === idx()
-                    const tooLarge = entry.type === "file" && entry.size > MAX_FILE_BYTES
+                    const tooLarge = entry.type === "file" && !isAttachSizeAllowed(entry.size)
                     return (
                       <box
                         flexDirection="row"
@@ -413,9 +458,12 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
             <Show when={selected().length > 0}>
               <box flexDirection="row" justifyContent="space-between" height={1} gap={1}>
                 <text fg={c.success} wrapMode="none" truncate flexGrow={1} minWidth={0}>
-                  {`Seleccionados (${selected().length} · ${formatBytes(totalSize())}): ${selected().map((f) => baseName(f.path)).join(", ")}`}
+                  {L(
+                    `Selected (${selected().length} · ${formatBytes(totalSize())}): ${selected().map((f) => baseName(f.path)).join(", ")}`,
+                    `Seleccionados (${selected().length} · ${formatBytes(totalSize())}): ${selected().map((f) => baseName(f.path)).join(", ")}`,
+                  )}
                 </text>
-                <ActionButton theme={ctx.theme} label="Limpiar" onPress={() => setSelected([])} />
+                <ActionButton theme={ctx.theme} label={L("Clear", "Limpiar")} onPress={() => setSelected([])} />
               </box>
             </Show>
             <box
@@ -438,7 +486,10 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
                 ref={(el: InputRenderable) => (messageInput = el)}
                 value={message()}
                 onInput={(v: string) => setMessage(v)}
-                placeholder="Mensaje opcional para enviar con el archivo (ej. Resume este PDF / Revisa esta imagen)…"
+                placeholder={L(
+                  "Optional message to send with the file(s) (e.g. Summarize this PDF / Review this image)…",
+                  "Mensaje opcional para enviar con el archivo (ej. Resume este PDF / Revisa esta imagen)…",
+                )}
                 flexGrow={1}
                 minWidth={0}
               />
@@ -451,26 +502,32 @@ export function openFilePicker(ctx: Plugin.Context, rpc: ExtenderClient, options
         <box flexDirection="row" justifyContent="space-between" alignItems="center" height={1} flexShrink={0} gap={1}>
           <text fg={c.muted} wrapMode="none" truncate flexGrow={1} minWidth={0}>
             {isDirMode
-              ? "↑↓ mover · ↵ entrar · Ctrl+U subir · Confirmar elige la ruta actual"
-              : "↑↓ mover · ↵ marcar/entrar · Tab filtro/msg · Ctrl+U subir · Ctrl+H ocultos · Ctrl+S enviar · Esc"}
+              ? L(
+                  "↑↓ move · Enter open · Ctrl+U up · Confirm picks current path",
+                  "↑↓ mover · ↵ entrar · Ctrl+U subir · Confirmar elige la ruta actual",
+                )
+              : L(
+                  "↑↓ move · Enter toggle/open · Tab filter/msg · Ctrl+U up · Ctrl+H hidden · Ctrl+S send · Esc",
+                  "↑↓ mover · ↵ marcar/entrar · Tab filtro/msg · Ctrl+U subir · Ctrl+H ocultos · Ctrl+S enviar · Esc",
+                )}
           </text>
           <box flexDirection="row" gap={1} flexShrink={0}>
             <ActionButton
               theme={ctx.theme}
               label={
                 isDirMode
-                  ? "Usar esta carpeta"
+                  ? L("Use this folder", "Usar esta carpeta")
                   : sending()
-                    ? "Enviando…"
+                    ? L("Sending…", "Enviando…")
                     : selected().length > 0
-                      ? `Enviar (${selected().length})`
-                      : "Enviar archivo"
+                      ? L(`Send (${selected().length})`, `Enviar (${selected().length})`)
+                      : L("Send file", "Enviar archivo")
               }
               variant="primary"
               disabled={sending()}
               onPress={() => void sendFiles()}
             />
-            <ActionButton theme={ctx.theme} label="Cerrar" onPress={() => ctx.ui.dialog.clear()} />
+            <ActionButton theme={ctx.theme} label={L("Close", "Cerrar")} onPress={() => ctx.ui.dialog.clear()} />
           </box>
         </box>
       </box>

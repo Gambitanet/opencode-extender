@@ -5,6 +5,7 @@ import type { ExtenderClient } from "../rpc.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openFilePicker } from "./file-picker.js"
+import { tr, type UiLanguagePref } from "./i18n.js"
 import { palette, type SidebarNav } from "./ui.js"
 import { baseName, deferAction, errorMessage, isDoubleClick, openSession, shortText } from "./util.js"
 
@@ -23,9 +24,11 @@ export function SessionsTab(props: {
   query: string
   onOpenPlan: (sessionID: string) => void
   nav?: SidebarNav
+  language?: UiLanguagePref
 }) {
   const ctx = props.context
   const c = palette(ctx.theme)
+  const L = (en: string, es: string) => tr(props.language, en, es)
   const [collapsed, setCollapsed] = createSignal<string[]>([])
   const [menu, setMenu] = createSignal<{ title: string; x: number; y: number; items: MenuEntry[] }>()
 
@@ -49,7 +52,7 @@ export function SessionsTab(props: {
       const directory = String(project.canonical ?? "")
       const key = String(project.id ?? directory)
       if (!key) continue
-      const label = shortText(project.name, baseName(directory) || "Proyecto")
+      const label = shortText(project.name, baseName(directory) || L("Project", "Proyecto"))
       if (query && !`${label} ${directory}`.toLowerCase().includes(query)) continue
       grouped.set(key, { key, label, path: directory, sessions: [] })
     }
@@ -58,8 +61,8 @@ export function SessionsTab(props: {
       const project = projectByID.get(String(session.projectID))
       const directory = session.location?.directory ?? project?.canonical ?? ""
       const key = String(session.projectID ?? directory)
-      const label = shortText(project?.name, baseName(directory) || "Proyecto")
-      const title = shortText(session.title, "Sin título")
+      const label = shortText(project?.name, baseName(directory) || L("Project", "Proyecto"))
+      const title = shortText(session.title, L("Untitled", "Sin título"))
       const haystack = `${title} ${label} ${directory}`.toLowerCase()
       if (query && !haystack.includes(query)) continue
       let group = grouped.get(key)
@@ -119,18 +122,26 @@ export function SessionsTab(props: {
     try {
       const created: any = await ctx.client.session.create(directory ? { location: { directory } } : {})
       if (created?.id) openSession(ctx, String(created.id))
-      else ctx.ui.toast.show({ message: "El servidor no devolvió la sesión creada", variant: "warning" })
+      else ctx.ui.toast.show({ message: L("Server did not return the created session", "El servidor no devolvió la sesión creada"), variant: "warning" })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Nueva sesión", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("New session", "Nueva sesión"), message: errorMessage(error), variant: "error" })
     }
   }
 
   const createNewProject = async () => {
     const mode = await ctx.ui.dialog.select<"browse" | "type">({
-      title: "Nuevo proyecto",
+      title: L("New project", "Nuevo proyecto"),
       options: [
-        { title: "📁 Elegir carpeta existente con navegador visual", value: "browse", description: "Navega por tus carpetas sin escribir rutas" },
-        { title: "✎ Escribir ruta (crea la carpeta si no existe)", value: "type", description: "Ideal para crear un proyecto nuevo desde cero" },
+        {
+          title: L("📁 Pick an existing folder with the visual browser", "📁 Elegir carpeta existente con navegador visual"),
+          value: "browse",
+          description: L("Browse your folders without typing paths", "Navega por tus carpetas sin escribir rutas"),
+        },
+        {
+          title: L("✎ Type a path (creates the folder if missing)", "✎ Escribir ruta (crea la carpeta si no existe)"),
+          value: "type",
+          description: L("Ideal to create a new project from scratch", "Ideal para crear un proyecto nuevo desde cero"),
+        },
       ],
     })
     if (!mode) return
@@ -142,9 +153,9 @@ export function SessionsTab(props: {
         await ctx.data.project.sync().catch(() => undefined)
         const session: any = await ctx.client.session.create({ location: { directory: created.directory } })
         if (session?.id) openSession(ctx, String(session.id))
-        ctx.ui.toast.show({ title: "Proyecto abierto", message: created.directory, variant: "success" })
+        ctx.ui.toast.show({ title: L("Project opened", "Proyecto abierto"), message: created.directory, variant: "success" })
       } catch (error) {
-        ctx.ui.toast.show({ title: "Nuevo proyecto", message: errorMessage(error), variant: "error" })
+        ctx.ui.toast.show({ title: L("New project", "Nuevo proyecto"), message: errorMessage(error), variant: "error" })
       }
     }
 
@@ -153,14 +164,15 @@ export function SessionsTab(props: {
         initialDir: props.root || "~",
         mode: "directory",
         onPickDir: (pickedDir) => void openDir(pickedDir),
+        language: props.language,
       })
       return
     }
 
     const directory = await ctx.ui.dialog.prompt({
-      title: "Nuevo proyecto · ruta de carpeta",
-      placeholder: "~/Proyectos/mi-proyecto",
-      description: "Se crea la carpeta si no existe y se abre una sesión en ella.",
+      title: L("New project · folder path", "Nuevo proyecto · ruta de carpeta"),
+      placeholder: "~/Projects/my-project",
+      description: L("The folder is created if it does not exist and a session is opened in it.", "Se crea la carpeta si no existe y se abre una sesión en ella."),
     })
     if (!directory || !directory.trim()) return
     await openDir(directory.trim())
@@ -170,55 +182,62 @@ export function SessionsTab(props: {
     const id = String(session.id)
     const inTab = openTabsSet().has(id)
     const items: MenuEntry[] = [
-      { label: "Abrir en pestaña", run: () => openSession(ctx, id) },
-      { label: "Ver / editar plan", run: () => props.onOpenPlan(id) },
+      { label: L("Open in tab", "Abrir en pestaña"), run: () => openSession(ctx, id) },
+      { label: L("View / edit plan", "Ver / editar plan"), run: () => props.onOpenPlan(id) },
       {
-        label: "Renombrar sesión…",
+        label: L("Rename session…", "Renombrar sesión…"),
         run: () => {
           void (async () => {
             const current = shortText(session.title, "")
-            const title = await ctx.ui.dialog.prompt({ title: "Renombrar sesión", value: current, placeholder: "Título" })
+            const title = await ctx.ui.dialog.prompt({
+              title: L("Rename session", "Renombrar sesión"),
+              value: current,
+              placeholder: L("Title", "Título"),
+            })
             if (!title || !title.trim()) return
             try {
               await ctx.client.session.update({ sessionID: id, title: title.trim() })
               ctx.data.session.invalidate(id)
             } catch (error) {
-              ctx.ui.toast.show({ title: "Renombrar", message: errorMessage(error), variant: "error" })
+              ctx.ui.toast.show({ title: L("Rename", "Renombrar"), message: errorMessage(error), variant: "error" })
             }
           })()
         },
       },
       {
-        label: "Nueva sesión en este proyecto",
+        label: L("New session in this project", "Nueva sesión en este proyecto"),
         run: () => void createSessionIn(groupPath),
       },
     ]
     if (inTab && ctx.ui.tabs.enabled()) {
       items.push({
-        label: "Cerrar pestaña",
+        label: L("Close tab", "Cerrar pestaña"),
         run: () => {
           ctx.ui.tabs.close(id)
         },
       })
     }
     items.push({
-      label: "Eliminar sesión…",
+      label: L("Delete session…", "Eliminar sesión…"),
       danger: true,
       run: () => {
         void (async () => {
           const ok = await ctx.ui.dialog.confirm({
-            title: "Eliminar sesión",
-            message: `¿Eliminar la sesión "${shortText(session.title, id)}"?`,
-            label: { confirm: "Eliminar", cancel: "Cancelar" },
+            title: L("Delete session", "Eliminar sesión"),
+            message: L(
+              `Delete session "${shortText(session.title, id)}"?`,
+              `¿Eliminar la sesión "${shortText(session.title, id)}"?`,
+            ),
+            label: { confirm: L("Delete", "Eliminar"), cancel: L("Cancel", "Cancelar") },
           })
           if (!ok) return
           try {
             ctx.ui.tabs.close(id)
             await ctx.client.session.remove({ sessionID: id })
             ctx.data.session.invalidate(id)
-            ctx.ui.toast.show({ message: "Sesión eliminada", variant: "info" })
+            ctx.ui.toast.show({ message: L("Session deleted", "Sesión eliminada"), variant: "info" })
           } catch (error) {
-            ctx.ui.toast.show({ title: "Eliminar sesión", message: errorMessage(error), variant: "error" })
+            ctx.ui.toast.show({ title: L("Delete session", "Eliminar sesión"), message: errorMessage(error), variant: "error" })
           }
         })()
       },
@@ -229,12 +248,15 @@ export function SessionsTab(props: {
   return (
     <box flexDirection="column" width="100%" gap={1}>
       <box flexDirection="row" gap={1} height={1} flexShrink={0}>
-        <ActionButton theme={ctx.theme} label="+ Sesión" variant="primary" onPress={() => void createSessionIn(props.root)} />
-        <ActionButton theme={ctx.theme} label="+ Proyecto" onPress={() => void createNewProject()} />
+        <ActionButton theme={ctx.theme} label={L("+ Session", "+ Sesión")} variant="primary" onPress={() => void createSessionIn(props.root)} />
+        <ActionButton theme={ctx.theme} label={L("+ Project", "+ Proyecto")} onPress={() => void createNewProject()} />
       </box>
 
       <Show when={groups().length === 0}>
-        <EmptyState theme={ctx.theme} message={props.query.trim() ? "Sin sesiones que coincidan." : "No hay sesiones todavía."} />
+        <EmptyState
+          theme={ctx.theme}
+          message={props.query.trim() ? L("No matching sessions.", "Sin sesiones que coincidan.") : L("No sessions yet.", "No hay sesiones todavía.")}
+        />
       </Show>
 
       <For each={groups()}>
@@ -291,7 +313,7 @@ export function SessionsTab(props: {
                             event.preventDefault()
                             event.stopPropagation()
                             setMenu({
-                              title: shortText(session.title, "Sesión"),
+                              title: shortText(session.title, L("Session", "Sesión")),
                               x: event.x,
                               y: event.y,
                               items: sessionActions(session, group.path),
@@ -317,7 +339,7 @@ export function SessionsTab(props: {
                           {busy() ? "● " : inTab() ? "◆ " : "○ "}
                         </text>
                         <text fg={active() ? c.text : c.text} wrapMode="none" truncate flexGrow={1} minWidth={0}>
-                          {shortText(session.title, "Sin título")}
+                          {shortText(session.title, L("Untitled", "Sin título"))}
                         </text>
                       </box>
                     )
@@ -332,7 +354,7 @@ export function SessionsTab(props: {
       <Show when={groups().length > 0}>
         <box paddingLeft={1} paddingTop={0}>
           <text fg={c.faint} wrapMode="none" truncate>
-            ◆ en pestaña · doble clic: plan · clic der.
+            {L("◆ in tab · double-click: plan · right-click: menu", "◆ en pestaña · doble clic: plan · clic der.: menú")}
           </text>
         </box>
       </Show>

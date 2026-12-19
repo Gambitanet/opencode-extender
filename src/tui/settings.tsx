@@ -3,7 +3,7 @@ import type { Store } from "solid-js/store"
 import type { ExtenderClient } from "../rpc.js"
 import { openNativeSettings } from "./actions.js"
 import { openCompactionMenu } from "./compaction.js"
-import { detectSystemLocale, tr, type UiLanguagePref } from "./i18n.js"
+import { detectSystemLocale, setActiveLanguagePref, tr, type UiLanguagePref } from "./i18n.js"
 import {
   DEFAULT_UI_STATE,
   UI_TABS,
@@ -77,6 +77,7 @@ export async function openExtenderSettings(
 
   while (true) {
     const lang = prefs.language ?? DEFAULT_UI_STATE.language
+    setActiveLanguagePref(lang)
     const L = (en: string, es: string) => tr(lang, en, es)
 
     const curWidth = prefs.sidebarWidth ?? DEFAULT_UI_STATE.sidebarWidth

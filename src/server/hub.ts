@@ -190,7 +190,7 @@ async function loadAwesomeMcp(): Promise<AwesomeMcpEntry[]> {
     const key = `${owner.toLowerCase()}/${repo.toLowerCase()}`
     if (seen.has(key)) continue
     seen.add(key)
-    const description = stripMarkdown(rest) || `Servidor MCP ${owner}/${repo}`
+    const description = stripMarkdown(rest) || `MCP server ${owner}/${repo}`
     entries.push({
       name: clean(rawName, 60),
       owner,
@@ -218,84 +218,84 @@ const OFFICIAL_MCP_CATALOG: OfficialMcpEntry[] = [
     name: "filesystem",
     pkgName: "@modelcontextprotocol/server-filesystem",
     kind: "npm",
-    description: "Operaciones seguras de lectura/escritura sobre el sistema de archivos local",
+    description: "Safe read/write operations on the local filesystem",
     url: "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem",
   },
   {
     name: "git",
     pkgName: "mcp-server-git",
     kind: "pypi",
-    description: "Herramientas oficiales para leer, buscar y manipular repositorios Git",
+    description: "Official tools to read, search and manipulate Git repositories",
     url: "https://github.com/modelcontextprotocol/servers/tree/main/src/git",
   },
   {
     name: "fetch",
     pkgName: "mcp-server-fetch",
     kind: "pypi",
-    description: "Descarga y conversión de contenido web a Markdown para LLMs",
+    description: "Fetch and convert web content to Markdown for LLMs",
     url: "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
   },
   {
     name: "memory",
     pkgName: "@modelcontextprotocol/server-memory",
     kind: "npm",
-    description: "Memoria persistente basada en grafo de conocimiento",
+    description: "Persistent knowledge-graph based memory",
     url: "https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
   },
   {
     name: "sequential-thinking",
     pkgName: "@modelcontextprotocol/server-sequential-thinking",
     kind: "npm",
-    description: "Resolución dinámica y estructurada de problemas paso a paso",
+    description: "Dynamic and structured step-by-step problem solving",
     url: "https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking",
   },
   {
     name: "time",
     pkgName: "mcp-server-time",
     kind: "pypi",
-    description: "Consulta y conversión de fecha, hora y zonas horarias IANA",
+    description: "Query and convert dates, times and IANA time zones",
     url: "https://github.com/modelcontextprotocol/servers/tree/main/src/time",
   },
   {
     name: "everything",
     pkgName: "@modelcontextprotocol/server-everything",
     kind: "npm",
-    description: "Servidor de referencia oficial con recursos, prompts y herramientas de prueba",
+    description: "Official reference server with sample resources, prompts and tools",
     url: "https://github.com/modelcontextprotocol/servers/tree/main/src/everything",
   },
   {
     name: "playwright",
     pkgName: "@playwright/mcp",
     kind: "npm",
-    description: "Automatización de navegador web oficial con Playwright",
+    description: "Official Playwright web browser automation",
     url: "https://github.com/microsoft/playwright-mcp",
   },
   {
     name: "context7",
     pkgName: "@upstash/context7-mcp",
     kind: "npm",
-    description: "Documentación actualizada de librerías y frameworks en tiempo real",
+    description: "Up-to-date library and framework documentation in real time",
     url: "https://github.com/upstash/context7",
   },
   {
     name: "puppeteer",
     pkgName: "@modelcontextprotocol/server-puppeteer",
     kind: "npm",
-    description: "Automatización web y capturas con Puppeteer",
+    description: "Web automation and screenshots with Puppeteer",
     url: "https://github.com/modelcontextprotocol/servers-archived",
   },
   {
     name: "postgres",
     pkgName: "@modelcontextprotocol/server-postgres",
     kind: "npm",
-    description: "Acceso de solo lectura e inspección de esquemas PostgreSQL",
+    description: "Read-only access and PostgreSQL schema inspection",
     url: "https://github.com/modelcontextprotocol/servers-archived",
   },
   {
     name: "sqlite",
     pkgName: "mcp-server-sqlite",
     kind: "pypi",
-    description: "Consultas e inspección de bases de datos SQLite",
+    description: "Query and inspect SQLite databases",
     url: "https://github.com/modelcontextprotocol/servers-archived",
   },
 ]
@@ -318,7 +318,7 @@ async function searchSkillsSh(query: string, limit: number): Promise<HubItem[]> 
       source: "skillssh" as const,
       kind: "skill" as const,
       title: skill.name || skill.skillId,
-      description: `Skill de ${skill.source}${installs > 0 ? ` · ${installs.toLocaleString("es-ES")} inst.` : ""}`,
+      description: `Skill from ${skill.source}${installs > 0 ? ` · ${installs.toLocaleString("en-US")} installs` : ""}`,
       url: `https://skills.sh/${skill.source}/${skill.skillId}`,
       ref: `${skill.source}/${skill.skillId}`,
       detail: `${skill.source} · ${skill.skillId}`,
@@ -358,10 +358,10 @@ async function searchClawHubSkills(query: string, limit: number): Promise<HubIte
         source: "clawhub" as const,
         kind: "skill" as const,
         title: entry.displayName || slug,
-        description: clean(entry.summary || `Skill de ClawHub (${entry.ownerHandle || "community"})`),
+        description: clean(entry.summary || `ClawHub skill (${entry.ownerHandle || "community"})`),
         url: canonical.startsWith("http") ? canonical : `https://clawhub.ai${canonical}`,
         ref: entry.install?.reference || slug,
-        detail: `${entry.ownerHandle || "clawhub"}${downloads > 0 ? ` · ${downloads.toLocaleString("es-ES")} dl` : ""}`,
+        detail: `${entry.ownerHandle || "clawhub"}${downloads > 0 ? ` · ${downloads.toLocaleString("en-US")} downloads` : ""}`,
         installs: downloads,
         compatible: Boolean(slug),
         skillMeta: {
@@ -393,10 +393,10 @@ async function searchOfficialSkills(query: string, limit: number): Promise<HubIt
     source: "official" as const,
     kind: "skill" as const,
     title: entry.skillId,
-    description: `Skill oficial de ${entry.label} (${entry.owner}/${entry.repo})`,
+    description: `Official skill from ${entry.label} (${entry.owner}/${entry.repo})`,
     url: `https://github.com/${entry.owner}/${entry.repo}/tree/HEAD/${entry.folder}`,
     ref: `${entry.owner}/${entry.repo}/${entry.folder || entry.skillId}`,
-    detail: `${entry.label} · ${entry.folder || "raíz"}`,
+    detail: `${entry.label} · ${entry.folder || "root"}`,
     compatible: true,
     skillMeta: {
       owner: entry.owner,
@@ -443,10 +443,10 @@ async function searchGitHubSkills(query: string, limit: number): Promise<HubItem
       source: "github" as const,
       kind: "skill" as const,
       title: repo.name,
-      description: clean(repo.description || "Repositorio de skills en GitHub"),
+      description: clean(repo.description || "Skills repository on GitHub"),
       url: repo.html_url,
       ref: repo.full_name,
-      detail: `GitHub · ★ ${(repo.stargazers_count ?? 0).toLocaleString("es-ES")}`,
+      detail: `GitHub · ★ ${(repo.stargazers_count ?? 0).toLocaleString("en-US")}`,
       installs: repo.stargazers_count ?? 0,
       compatible: Boolean(owner && repoName),
       skillMeta: { owner, repo: repoName, skillId: repo.name },
@@ -480,7 +480,7 @@ async function searchNpmSkills(query: string, limit: number): Promise<HubItem[]>
       source: "npm",
       kind: "skill",
       title: p.name,
-      description: clean(p.description || "Paquete de skill en npm"),
+      description: clean(p.description || "Skill package on npm"),
       url: p.links?.repository ?? p.links?.npm ?? `https://www.npmjs.com/package/${p.name}`,
       ref: `${gh.owner}/${gh.repo}`,
       detail: `npm v${p.version} · ${gh.owner}/${gh.repo}`,
@@ -542,7 +542,7 @@ async function searchMcpRegistry(query: string, limit: number): Promise<HubItem[
         url: remote.url,
         ...(requiredHeaders.length ? { requiresHeaders: requiredHeaders } : {}),
       }
-      detail = `remoto (${remote.type ?? "http"})${requiredHeaders.length ? ` · requiere ${requiredHeaders.join(", ")}` : ""}`
+      detail = `remote (${remote.type ?? "http"})${requiredHeaders.length ? ` · requires ${requiredHeaders.join(", ")}` : ""}`
       compatible = true
     } else if (pkgName && (pkgType === "npm" || pkgType === "pypi")) {
       const runner = pkgType === "pypi" ? pypiRunner : npmRunner
@@ -550,10 +550,10 @@ async function searchMcpRegistry(query: string, limit: number): Promise<HubItem[
       detail = `local (${pkgType}): ${pkgName}`
       compatible = true
     } else if (gh) {
-      detail = `GitHub: ${gh.owner}/${gh.repo} (autodetectar al instalar)`
+      detail = `GitHub: ${gh.owner}/${gh.repo} (auto-detect on install)`
       compatible = true
     } else {
-      detail = "revisar configuración manual"
+      detail = "review manual configuration"
     }
 
     out.push({
@@ -561,7 +561,7 @@ async function searchMcpRegistry(query: string, limit: number): Promise<HubItem[
       source: "mcpregistry",
       kind: "mcp",
       title: server.name.split("/").pop() ?? server.name,
-      description: clean(server.description || "Servidor MCP oficial"),
+      description: clean(server.description || "Official MCP server"),
       url: server.repository?.url ?? server.websiteUrl ?? "https://registry.modelcontextprotocol.io/",
       ref: remote?.url ?? pkgName ?? server.name,
       detail,
@@ -594,7 +594,7 @@ async function searchOfficialMcp(query: string, limit: number): Promise<HubItem[
     description: entry.description,
     url: entry.url,
     ref: entry.pkgName,
-    detail: `oficial (${entry.kind}): ${entry.pkgName}`,
+    detail: `official (${entry.kind}): ${entry.pkgName}`,
     compatible: true,
     mcpConfig: {
       type: "local",
@@ -637,7 +637,7 @@ async function searchNpmMcp(query: string, limit: number): Promise<HubItem[]> {
         source: "npm",
         kind: "mcp",
         title: p.name,
-        description: clean(p.description || "Servidor MCP en npm"),
+        description: clean(p.description || "MCP server on npm"),
         url: p.links?.repository ?? p.links?.npm ?? `https://www.npmjs.com/package/${p.name}`,
         ref: p.name,
         detail: `local npm v${p.version}`,
@@ -670,10 +670,10 @@ async function searchGitHubMcp(query: string, limit: number): Promise<HubItem[]>
       source: "github",
       kind: "mcp",
       title: repo.name,
-      description: clean(repo.description || "Servidor MCP en GitHub"),
+      description: clean(repo.description || "MCP server on GitHub"),
       url: repo.html_url,
       ref: repo.full_name,
-      detail: `GitHub ★ ${(repo.stargazers_count ?? 0).toLocaleString("es-ES")} · autodetecta al instalar`,
+      detail: `GitHub ★ ${(repo.stargazers_count ?? 0).toLocaleString("en-US")} · auto-detect on install`,
       installs: repo.stargazers_count ?? 0,
       compatible: Boolean(owner && repoName),
       mcpRepo: owner && repoName ? { owner, repo: repoName } : undefined,
@@ -876,7 +876,7 @@ async function installClawHubSkill(slug: string, title: string, targetDir: strin
 
   const sk = detail.skill
   if (!sk) {
-    return { ok: false, message: `ClawHub no devolvió detalles para "${slug}"` }
+    return { ok: false, message: `ClawHub did not return details for "${slug}"` }
   }
   const body = String(sk.description || "").trim()
   const hasFrontmatter = body.startsWith("---")
@@ -890,7 +890,7 @@ async function installClawHubSkill(slug: string, title: string, targetDir: strin
   return jsonSafe({
     ok: true,
     path: dest,
-    message: `Skill "${slug}" descargada desde ClawHub en ${targetDir}`,
+    message: `Skill "${slug}" downloaded from ClawHub to ${targetDir}`,
   })
 }
 
@@ -917,7 +917,7 @@ export async function hubInstallSkill(input: {
         return jsonSafe({
           ok: true,
           path: join(targetDir, "SKILL.md"),
-          message: `Skill "${slug}" instalada en ${targetDir}`,
+          message: `Skill "${slug}" installed at ${targetDir}`,
         })
       }
     }
@@ -928,11 +928,11 @@ export async function hubInstallSkill(input: {
 
     return {
       ok: false,
-      message: `No se encontró SKILL.md instalable para ${input.item.title}. Revisa ${input.item.url}`,
+      message: `No installable SKILL.md found for ${input.item.title}. Check ${input.item.url}`,
     }
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
-    return { ok: false, message: `Error instalando skill: ${msg}` }
+    return { ok: false, message: `Error installing skill: ${msg}` }
   }
 }
 
@@ -960,7 +960,7 @@ export async function hubResolveMcp(item: HubItem): Promise<{
   }
   const repo = item.mcpRepo ?? parseGitHubRepoUrl(item.url)
   if (!repo) {
-    return { ok: false, message: `Sin configuración automática disponible. Revisa ${item.url}` }
+    return { ok: false, message: `No automatic configuration available. Check ${item.url}` }
   }
 
   const [serverJsonRaw, pkgJsonRaw, pyprojectRaw] = await Promise.all([
@@ -986,7 +986,7 @@ export async function hubResolveMcp(item: HubItem): Promise<{
             url: String(remote.url),
             ...(reqHeaders.length ? { requiresHeaders: reqHeaders } : {}),
           },
-          detail: `remoto detectado en server.json`,
+          detail: `remote detected in server.json`,
         })
       }
       const pkg = (sj.packages ?? []).find((p: any) => p?.identifier || p?.name)
@@ -996,7 +996,7 @@ export async function hubResolveMcp(item: HubItem): Promise<{
         return jsonSafe({
           ok: true,
           mcpConfig: { type: "local" as const, command: [...(kind === "pypi" ? pypiRunner : npmRunner), id] },
-          detail: `local (${kind}) detectado en server.json: ${id}`,
+          detail: `local (${kind}) detected in server.json: ${id}`,
         })
       }
     } catch {
@@ -1013,7 +1013,7 @@ export async function hubResolveMcp(item: HubItem): Promise<{
         return jsonSafe({
           ok: true,
           mcpConfig: { type: "local" as const, command: [...npmRunner, name] },
-          detail: `local (npm) autodetectado: ${name}`,
+          detail: `local (npm) auto-detected: ${name}`,
         })
       }
     } catch {
@@ -1030,14 +1030,14 @@ export async function hubResolveMcp(item: HubItem): Promise<{
       return jsonSafe({
         ok: true,
         mcpConfig: { type: "local" as const, command: [...pypiRunner, pkgName] },
-        detail: `local (pypi/uvx) autodetectado: ${pkgName}`,
+        detail: `local (pypi/uvx) auto-detected: ${pkgName}`,
       })
     }
   }
 
   return {
     ok: false,
-    message: `El repo ${repo.owner}/${repo.repo} requiere configuración manual (sin server.json/npm/pypi estándar). Web: ${item.url}`,
+    message: `Repository ${repo.owner}/${repo.repo} requires manual configuration (no standard server.json/npm/pypi). Web: ${item.url}`,
   }
 }
 
@@ -1086,12 +1086,12 @@ export async function hubInstallMcp(input: {
       while (cfg.mcp.servers[candidate]) candidate = `${baseName}-${idx++}`
       finalName = candidate
       cfg.mcp.servers[candidate] = jsonSafe(input.config)
-      return `MCP "${candidate}" guardado en configuración (${input.scope}).`
+      return `MCP "${candidate}" saved to configuration (${input.scope}).`
     })
     return jsonSafe({ ok: true, name: finalName, message: result.message })
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
-    return { ok: false, name: finalName, message: `Error guardando MCP: ${msg}` }
+    return { ok: false, name: finalName, message: `Error saving MCP: ${msg}` }
   }
 }
 
@@ -1101,20 +1101,20 @@ export async function hubRemoveMcp(input: {
   root: string
 }): Promise<{ ok: boolean; message: string }> {
   const target = input.name.trim()
-  if (!target) return { ok: false, message: "Nombre de MCP vacío" }
+  if (!target) return { ok: false, message: "Empty MCP name" }
   try {
     let removed = false
     await editOpencodeConfig(input.scope, input.root, (cfg) => {
       if (cfg.mcp?.servers && Object.prototype.hasOwnProperty.call(cfg.mcp.servers, target)) {
         delete cfg.mcp.servers[target]
         removed = true
-        return `MCP "${target}" eliminado.`
+        return `MCP "${target}" removed.`
       }
-      return `MCP "${target}" no estaba en este archivo.`
+      return `MCP "${target}" was not in this file.`
     })
-    return { ok: removed, message: removed ? `MCP "${target}" eliminado de opencode.json` : `MCP "${target}" no encontrado en ${input.scope}` }
+    return { ok: removed, message: removed ? `MCP "${target}" removed from opencode.json` : `MCP "${target}" not found in ${input.scope}` }
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
-    return { ok: false, message: `Error eliminando MCP: ${msg}` }
+    return { ok: false, message: `Error removing MCP: ${msg}` }
   }
 }

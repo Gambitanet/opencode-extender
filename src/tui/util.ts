@@ -93,6 +93,16 @@ export function filterSelectOptions<T extends { title: string; description?: str
 /** Convierte una ruta local absoluta en una URI `file://` válida para `session.prompt({ files })`. */
 export function pathToFileUri(filePath: string): string {
   const normalized = filePath.replace(/\\/g, "/")
+  // Windows drive paths: file:///C:/Users/... (no percent-encode the drive colon)
+  if (/^[A-Za-z]:\//.test(normalized)) {
+    const drive = normalized.slice(0, 2)
+    const rest = normalized
+      .slice(2)
+      .split("/")
+      .map((segment) => encodeURIComponent(segment))
+      .join("/")
+    return `file:///${drive}${rest}`
+  }
   const withSlash = normalized.startsWith("/") ? normalized : `/${normalized}`
   const encoded = withSlash
     .split("/")

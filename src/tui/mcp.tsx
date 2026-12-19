@@ -5,6 +5,7 @@ import type { ExtenderClient } from "../rpc.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openManualMcpDialog, openOnlineMcpSearch } from "./hub-dialog.js"
+import { tr, type UiLanguagePref } from "./i18n.js"
 import { palette, type SidebarNav } from "./ui.js"
 import { errorMessage } from "./util.js"
 
@@ -37,9 +38,12 @@ export function McpTab(props: {
   root: string
   query: string
   nav?: SidebarNav
+  language?: UiLanguagePref
+  hubLimit?: number
 }) {
   const ctx = props.context
   const c = palette(ctx.theme)
+  const L = (en: string, es: string) => tr(props.language, en, es)
   const location = createMemo(() => ({ directory: props.root }))
   const [menu, setMenu] = createSignal<{ title: string; x: number; y: number; items: MenuEntry[] }>()
 
@@ -79,10 +83,10 @@ export function McpTab(props: {
     try {
       if (status === "connected" || status === "pending") {
         await ctx.client.experimental.mcp.disconnect({ server: name, location: location() })
-        ctx.ui.toast.show({ message: `MCP ${name} desconectado`, variant: "info" })
+        ctx.ui.toast.show({ message: L(`MCP ${name} disconnected`, `MCP ${name} desconectado`), variant: "info" })
       } else {
         await ctx.client.experimental.mcp.connect({ server: name, location: location() })
-        ctx.ui.toast.show({ message: `MCP ${name} conectado`, variant: "success" })
+        ctx.ui.toast.show({ message: L(`MCP ${name} connected`, `MCP ${name} conectado`), variant: "success" })
       }
       ctx.data.location.mcp.server.invalidate(location())
       sync()
@@ -94,9 +98,12 @@ export function McpTab(props: {
   const removeServer = async (server: any) => {
     const name = String(server.name)
     const ok = await ctx.ui.dialog.confirm({
-      title: "Eliminar MCP",
-      message: `¿Quitar el servidor MCP "${name}" de opencode.json?`,
-      label: { confirm: "Eliminar", cancel: "Cancelar" },
+      title: L("Delete MCP", "Eliminar MCP"),
+      message: L(
+        `Remove MCP server "${name}" from opencode.json?`,
+        `¿Quitar el servidor MCP "${name}" de opencode.json?`,
+      ),
+      label: { confirm: L("Delete", "Eliminar"), cancel: L("Cancel", "Cancelar") },
     })
     if (!ok) return
     try {
@@ -106,7 +113,7 @@ export function McpTab(props: {
       sync()
       ctx.ui.toast.show({ message: res.message, variant: res.ok ? "info" : "warning" })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Eliminar MCP", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("Delete MCP", "Eliminar MCP"), message: errorMessage(error), variant: "error" })
     }
   }
 
@@ -120,8 +127,8 @@ export function McpTab(props: {
   const actionsFor = (server: any): MenuEntry[] => {
     const st = statusOf(server)
     return [
-      { label: st === "connected" ? "Desconectar" : "Conectar", run: () => void toggle(server) },
-      { label: "Eliminar de configuración…", danger: true, run: () => void removeServer(server) },
+      { label: st === "connected" ? L("Disconnect", "Desconectar") : L("Connect", "Conectar"), run: () => void toggle(server) },
+      { label: L("Remove from config…", "Eliminar de configuración…"), danger: true, run: () => void removeServer(server) },
     ]
   }
 
@@ -130,14 +137,25 @@ export function McpTab(props: {
       <box flexDirection="row" gap={1} height={1} flexShrink={0} flexWrap="wrap">
         <ActionButton
           theme={ctx.theme}
-          label="🌐 Buscar MCP"
+          label={L("🌐 Search MCP", "🌐 Buscar MCP")}
           variant="primary"
-          onPress={() => void openOnlineMcpSearch(ctx, props.rpc, props.root, props.query, sync)}
+          onPress={() =>
+            void openOnlineMcpSearch(
+              ctx,
+              props.rpc,
+              props.root,
+              props.query,
+              sync,
+              false,
+              props.hubLimit,
+              props.language,
+            )
+          }
         />
         <ActionButton
           theme={ctx.theme}
-          label="+ Manual"
-          onPress={() => void openManualMcpDialog(ctx, props.rpc, props.root, sync)}
+          label={L("+ Manual", "+ Manual")}
+          onPress={() => void openManualMcpDialog(ctx, props.rpc, props.root, sync, "", props.language)}
         />
         <ActionButton theme={ctx.theme} label="↻" onPress={sync} />
       </box>
@@ -145,9 +163,20 @@ export function McpTab(props: {
       <Show when={props.query.trim().length > 0}>
         <ActionButton
           theme={ctx.theme}
-          label={`🌐 Buscar "${props.query.trim()}" en internet`}
+          label={L(`🌐 Search "${props.query.trim()}" online`, `🌐 Buscar "${props.query.trim()}" en internet`)}
           variant="accent"
-          onPress={() => void openOnlineMcpSearch(ctx, props.rpc, props.root, props.query, sync, true)}
+          onPress={() =>
+            void openOnlineMcpSearch(
+              ctx,
+              props.rpc,
+              props.root,
+              props.query,
+              sync,
+              true,
+              props.hubLimit,
+              props.language,
+            )
+          }
         />
       </Show>
 
@@ -156,8 +185,14 @@ export function McpTab(props: {
           theme={ctx.theme}
           message={
             props.query.trim()
-              ? `Sin MCP locales para "${props.query}". Pulsa Intro en el buscador o "🌐 Buscar MCP".`
-              : "No hay servidores MCP. Pulsa 🌐 Buscar MCP para añadir desde internet."
+              ? L(
+                  `No local MCP servers for "${props.query.trim()}". Press Enter in search or "🌐 Search MCP".`,
+                  `Sin MCP locales para "${props.query.trim()}". Pulsa Intro en el buscador o "🌐 Buscar MCP".`,
+                )
+              : L(
+                  "No MCP servers. Press 🌐 Search MCP to add one from the internet.",
+                  "No hay servidores MCP. Pulsa 🌐 Buscar MCP para añadir desde internet.",
+                )
           }
         />
       </Show>
@@ -210,7 +245,7 @@ export function McpTab(props: {
       <Show when={servers().length > 0}>
         <box paddingLeft={1}>
           <text fg={c.faint} wrapMode="none" truncate>
-            clic: conectar · clic der.: opciones
+            {L("click: connect/disconnect · right-click: options", "clic: conectar · clic der.: opciones")}
           </text>
         </box>
       </Show>

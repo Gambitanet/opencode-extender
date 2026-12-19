@@ -6,7 +6,23 @@ import { configDir, expandHome, jsonSafe, pathExists, slugify } from "./fs.js"
 const USER_AGENT = "opencode-jes-extender/1.0"
 const CACHE_TTL_MS = 15 * 60_000
 
-function safeAgentRel(id: string): string {
+/**
+ * ID literal seguro (conserva mayúsculas, guiones bajos y subcarpetas) para localizar
+ * archivos .md existentes sin renombrarlos al editar. Devuelve undefined si no es seguro.
+ */
+function rawAgentRel(id: string): string | undefined {
+  const cleaned = id.trim().replace(/\\/g, "/").replace(/\.md$/i, "")
+  if (!cleaned) return undefined
+  const parts = cleaned.split("/")
+  for (const part of parts) {
+    if (!part || part === "." || part === "..") return undefined
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(part)) return undefined
+  }
+  return parts.join("/")
+}
+
+/** Slug seguro para IDs nuevos con espacios, acentos u otros caracteres no válidos. */
+function slugAgentRel(id: string): string {
   const parts = id
     .trim()
     .replace(/\.md$/i, "")
@@ -15,6 +31,24 @@ function safeAgentRel(id: string): string {
     .filter(Boolean)
   if (parts.length === 0) throw new Error("Invalid agent ID")
   return parts.join("/")
+}
+
+function safeAgentRel(id: string): string {
+  return rawAgentRel(id) ?? slugAgentRel(id)
+}
+
+/** Candidatos en orden: ID literal y slug heredado (para localizar/borrar archivos existentes). */
+function agentRelCandidates(id: string): string[] {
+  const out: string[] = []
+  const raw = rawAgentRel(id)
+  if (raw) out.push(raw)
+  try {
+    const slug = slugAgentRel(id)
+    if (!out.includes(slug)) out.push(slug)
+  } catch {
+    // sin candidato por slug
+  }
+  return out
 }
 
 function agentBaseDir(scope: "global" | "project", root: string): string {
@@ -28,12 +62,14 @@ export async function locateAgent(input: {
   root: string
   id: string
 }): Promise<{ exists: boolean; path?: string; scope?: "global" | "project"; content?: string }> {
-  const rel = safeAgentRel(input.id)
+  const rels = agentRelCandidates(input.id)
   const candidates: Array<{ scope: "project" | "global"; path: string }> = []
-  if (input.root) {
-    candidates.push({ scope: "project", path: join(agentBaseDir("project", input.root), `${rel}.md`) })
+  for (const rel of rels) {
+    if (input.root) {
+      candidates.push({ scope: "project", path: join(agentBaseDir("project", input.root), `${rel}.md`) })
+    }
+    candidates.push({ scope: "global", path: join(agentBaseDir("global", input.root), `${rel}.md`) })
   }
-  candidates.push({ scope: "global", path: join(agentBaseDir("global", input.root), `${rel}.md`) })
 
   for (const candidate of candidates) {
     if (await pathExists(candidate.path)) {
@@ -66,19 +102,21 @@ export async function removeAgent(input: {
   id: string
   scope?: "global" | "project"
 }): Promise<{ ok: boolean; message: string }> {
-  const rel = safeAgentRel(input.id)
+  const rels = agentRelCandidates(input.id)
   const scopes: Array<"project" | "global"> = input.scope ? [input.scope] : ["project", "global"]
-  for (const scope of scopes) {
-    if (scope === "project" && !input.root) continue
-    const base = resolve(agentBaseDir(scope, input.root))
-    const target = resolve(base, `${rel}.md`)
-    if (!target.startsWith(base + sep)) continue
-    if (await pathExists(target)) {
-      await rm(target, { force: false })
-      return jsonSafe({ ok: true, message: `Agent "${rel}" removed (${scope})` })
+  for (const rel of rels) {
+    for (const scope of scopes) {
+      if (scope === "project" && !input.root) continue
+      const base = resolve(agentBaseDir(scope, input.root))
+      const target = resolve(base, `${rel}.md`)
+      if (!target.startsWith(base + sep)) continue
+      if (await pathExists(target)) {
+        await rm(target, { force: false })
+        return jsonSafe({ ok: true, message: `Agent "${rel}" removed (${scope})` })
+      }
     }
   }
-  return jsonSafe({ ok: false, message: `Agent file "${rel}.md" not found` })
+  return jsonSafe({ ok: false, message: `Agent file "${input.id}.md" not found` })
 }
 
 // ============================================================================

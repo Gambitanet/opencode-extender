@@ -91,7 +91,7 @@ export function pruneCompactionMessages(messages: Array<Record<string, any>>, ke
       const limit = role === "tool" ? MAX_TOOL_CHARS : MAX_TEXT_CHARS
       if (content.length > limit) {
         savedChars += content.length - limit
-        msg.content = `${content.slice(0, Math.round(limit * 0.65))}\n\n[… salida antigua podada por Compactar Plus: ${content.length - limit} caracteres omitidos …]\n\n${content.slice(-Math.round(limit * 0.25))}`
+        msg.content = `${content.slice(0, Math.round(limit * 0.65))}\n\n[… old output pruned by Compact+: ${content.length - limit} characters omitted …]\n\n${content.slice(-Math.round(limit * 0.25))}`
       }
       continue
     }
@@ -104,17 +104,17 @@ export function pruneCompactionMessages(messages: Array<Record<string, any>>, ke
 
       if (typeof part.text === "string" && part.text.length > limit) {
         savedChars += part.text.length - limit
-        part.text = `${part.text.slice(0, Math.round(limit * 0.65))}\n[… podado ${part.text.length - limit} chars …]\n${part.text.slice(-Math.round(limit * 0.25))}`
+        part.text = `${part.text.slice(0, Math.round(limit * 0.65))}\n[… pruned ${part.text.length - limit} chars …]\n${part.text.slice(-Math.round(limit * 0.25))}`
       }
       if (typeof part.output === "string" && part.output.length > MAX_TOOL_CHARS) {
         savedChars += part.output.length - MAX_TOOL_CHARS
-        part.output = `${part.output.slice(0, 1100)}\n[… salida de herramienta podada: ${part.output.length - MAX_TOOL_CHARS} chars …]\n${part.output.slice(-400)}`
+        part.output = `${part.output.slice(0, 1100)}\n[… tool output pruned: ${part.output.length - MAX_TOOL_CHARS} chars …]\n${part.output.slice(-400)}`
       }
       if (Array.isArray(part.content)) {
         for (const nested of part.content) {
           if (nested && typeof nested === "object" && typeof nested.text === "string" && nested.text.length > MAX_TOOL_CHARS) {
             savedChars += nested.text.length - MAX_TOOL_CHARS
-            nested.text = `${nested.text.slice(0, 1100)}\n[… podado ${nested.text.length - MAX_TOOL_CHARS} chars …]\n${nested.text.slice(-400)}`
+            nested.text = `${nested.text.slice(0, 1100)}\n[… pruned ${nested.text.length - MAX_TOOL_CHARS} chars …]\n${nested.text.slice(-400)}`
           }
         }
       }

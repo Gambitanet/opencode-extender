@@ -1,15 +1,16 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import type { CompactionConfig, CompactionStrategy, TuiPlusClient } from "../rpc.js"
+import { t } from "./i18n.js"
 import { errorMessage, formatTokens } from "./util.js"
 
-const STRATEGY_LABEL: Record<CompactionStrategy, string> = {
-  economy: "Ahorro máximo (~8% ctx · recomendado)",
-  balanced: "Equilibrado (resumen + últimos turnos)",
-  prune: "Poda de salidas pesadas (mantiene hilo)",
-  micro: "Micro-resumen extremo (~4% ctx)",
+function strategyLabel(strategy: CompactionStrategy): string {
+  if (strategy === "economy") return t("Max savings (~8% ctx · recommended)", "Ahorro máximo (~8% ctx · recomendado)")
+  if (strategy === "balanced") return t("Balanced (summary + recent turns)", "Equilibrado (resumen + últimos turnos)")
+  if (strategy === "prune") return t("Prune heavy outputs (keeps thread)", "Poda de salidas pesadas (mantiene hilo)")
+  return t("Extreme micro-summary (~4% ctx)", "Micro-resumen extremo (~4% ctx)")
 }
 
-/** Menú de Compactar Plus: ejecutar compactación con la estrategia elegida o configurar el modo Auto. */
+/** Compact+ menu: run compaction with the chosen strategy or configure Auto mode. */
 export async function openCompactionMenu(
   ctx: Plugin.Context,
   rpc: TuiPlusClient,
@@ -20,7 +21,7 @@ export async function openCompactionMenu(
   try {
     cfg = await rpc.compactionGet()
   } catch (error) {
-    ctx.ui.toast.show({ title: "Compactar+", message: errorMessage(error), variant: "error" })
+    ctx.ui.toast.show({ title: t("Compact+", "Compactar+"), message: errorMessage(error), variant: "error" })
     return
   }
 
@@ -30,55 +31,88 @@ export async function openCompactionMenu(
       await ctx.client.session.compact({ sessionID })
       ctx.data.session.invalidate(sessionID)
       ctx.ui.toast.show({
-        title: "Compactar+ iniciado",
-        message: `Modo: ${STRATEGY_LABEL[strategy]}`,
+        title: t("Compact+ started", "Compactar+ iniciado"),
+        message: t(`Mode: ${strategyLabel(strategy)}`, `Modo: ${strategyLabel(strategy)}`),
         variant: "success",
       })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Compactar+", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: t("Compact+", "Compactar+"), message: errorMessage(error), variant: "error" })
     }
   }
 
   const configureAuto = async () => {
     while (true) {
       const choice = await ctx.ui.dialog.select<string>({
-        title: "⚙ Configurar Compactar+ (Modo Auto)",
+        title: t("⚙ Configure Compact+ (Auto mode)", "⚙ Configurar Compactar+ (Modo Auto)"),
         options: [
           {
-            title: `Modo automático: ${cfg.auto ? "ACTIVADO (ON)" : "DESACTIVADO (OFF)"}`,
+            title: t(
+              `Auto mode: ${cfg.auto ? "ENABLED (ON)" : "DISABLED (OFF)"}`,
+              `Modo automático: ${cfg.auto ? "ACTIVADO (ON)" : "DESACTIVADO (OFF)"}`,
+            ),
             value: "toggle-auto",
-            description: "Compacta automáticamente al superar el umbral de tokens o %",
-            category: "AUTOMÁTICO",
+            description: t(
+              "Automatically compacts when crossing the token or % threshold",
+              "Compacta automáticamente al superar el umbral de tokens o %",
+            ),
+            category: t("AUTOMATIC", "AUTOMÁTICO"),
           },
           {
-            title: `Estrategia por defecto: ${STRATEGY_LABEL[cfg.strategy]}`,
+            title: t(
+              `Default strategy: ${strategyLabel(cfg.strategy)}`,
+              `Estrategia por defecto: ${strategyLabel(cfg.strategy)}`,
+            ),
             value: "strategy",
-            description: "Se aplica tanto al modo Auto como al botón rápido",
-            category: "ESTRATEGIA",
+            description: t(
+              "Applies to both Auto mode and the quick button",
+              "Se aplica tanto al modo Auto como al botón rápido",
+            ),
+            category: t("STRATEGY", "ESTRATEGIA"),
           },
           {
-            title: `Umbral absoluto de tokens: ${cfg.autoTokenThreshold > 0 ? formatTokens(cfg.autoTokenThreshold) : "Sin límite"}`,
+            title: t(
+              `Absolute token threshold: ${cfg.autoTokenThreshold > 0 ? formatTokens(cfg.autoTokenThreshold) : "No limit"}`,
+              `Umbral absoluto de tokens: ${cfg.autoTokenThreshold > 0 ? formatTokens(cfg.autoTokenThreshold) : "Sin límite"}`,
+            ),
             value: "tokens",
-            description: "Recomendado: 150k (evita la tarifa 2x por encima de 200k en muchos modelos)",
-            category: "UMBRALES",
+            description: t(
+              "Recommended: 150k (avoids 2x pricing above 200k on many models)",
+              "Recomendado: 150k (evita la tarifa 2x por encima de 200k en muchos modelos)",
+            ),
+            category: t("THRESHOLDS", "UMBRALES"),
           },
           {
-            title: `Umbral por porcentaje: ${cfg.autoPercentThreshold}%`,
+            title: t(`Percentage threshold: ${cfg.autoPercentThreshold}%`, `Umbral por porcentaje: ${cfg.autoPercentThreshold}%`),
             value: "percent",
-            description: "Aplica cuando el límite del modelo es menor al umbral absoluto",
-            category: "UMBRALES",
+            description: t(
+              "Used when the model limit is lower than the absolute threshold",
+              "Aplica cuando el límite del modelo es menor al umbral absoluto",
+            ),
+            category: t("THRESHOLDS", "UMBRALES"),
           },
           {
-            title: `Pre-podar salidas largas de herramientas: ${cfg.pruneBeforeCompact ? "SÍ" : "NO"}`,
+            title: t(
+              `Pre-prune long tool outputs: ${cfg.pruneBeforeCompact ? "YES" : "NO"}`,
+              `Pre-podar salidas largas de herramientas: ${cfg.pruneBeforeCompact ? "SÍ" : "NO"}`,
+            ),
             value: "toggle-prune",
-            description: "Ahorra ~60% de tokens en la propia llamada de compactación",
-            category: "AHORRO EXTRA",
+            description: t(
+              "Saves ~60% of tokens in the compaction call itself",
+              "Ahorra ~60% de tokens en la propia llamada de compactación",
+            ),
+            category: t("EXTRA SAVINGS", "AHORRO EXTRA"),
           },
           {
-            title: `Usar small_model para resumir: ${cfg.useSmallModel ? "SÍ" : "NO"}`,
+            title: t(
+              `Use small_model for summarizing: ${cfg.useSmallModel ? "YES" : "NO"}`,
+              `Usar small_model para resumir: ${cfg.useSmallModel ? "SÍ" : "NO"}`,
+            ),
             value: "toggle-small",
-            description: "Usa el small_model del mismo proveedor si está configurado en opencode.json",
-            category: "AHORRO EXTRA",
+            description: t(
+              "Uses the same provider's small_model when configured in opencode.json",
+              "Usa el small_model del mismo proveedor si está configurado en opencode.json",
+            ),
+            category: t("EXTRA SAVINGS", "AHORRO EXTRA"),
           },
         ],
       })
@@ -93,38 +127,72 @@ export async function openCompactionMenu(
         patch = { useSmallModel: !cfg.useSmallModel }
       } else if (choice === "strategy") {
         const picked = await ctx.ui.dialog.select<CompactionStrategy>({
-          title: "Estrategia por defecto de Compactar+",
+          title: t("Default Compact+ strategy", "Estrategia por defecto de Compactar+"),
           current: cfg.strategy,
           options: [
-            { title: "Ahorro máximo (Recomendado)", value: "economy", description: "Resumen estructurado denso (~8% ctx) + máximo prompt cache" },
-            { title: "Equilibrado", value: "balanced", description: "Resume lo antiguo y mantiene detalle alto de los últimos 4 turnos" },
-            { title: "Poda de salidas pesadas", value: "prune", description: "Elimina volcados largos de herramientas conservando todo el hilo" },
-            { title: "Micro-resumen extremo", value: "micro", description: "Compresión mínima telegráfica (<600 palabras) para coste mínimo" },
+            {
+              title: t("Max savings (Recommended)", "Ahorro máximo (Recomendado)"),
+              value: "economy",
+              description: t(
+                "Dense structured summary (~8% ctx) + maximum prompt cache",
+                "Resumen estructurado denso (~8% ctx) + máximo prompt cache",
+              ),
+            },
+            {
+              title: t("Balanced", "Equilibrado"),
+              value: "balanced",
+              description: t(
+                "Summarizes older content and keeps high detail for the last 4 turns",
+                "Resume lo antiguo y mantiene detalle alto de los últimos 4 turnos",
+              ),
+            },
+            {
+              title: t("Prune heavy outputs", "Poda de salidas pesadas"),
+              value: "prune",
+              description: t(
+                "Removes long tool dumps while keeping the whole thread",
+                "Elimina volcados largos de herramientas conservando todo el hilo",
+              ),
+            },
+            {
+              title: t("Extreme micro-summary", "Micro-resumen extremo"),
+              value: "micro",
+              description: t(
+                "Telegraphic minimal compression (<600 words) for minimum cost",
+                "Compresión mínima telegráfica (<600 palabras) para coste mínimo",
+              ),
+            },
           ],
         })
         if (picked) patch = { strategy: picked }
       } else if (choice === "tokens") {
         const picked = await ctx.ui.dialog.select<number>({
-          title: "Umbral absoluto de tokens para Auto-compactar",
+          title: t("Absolute token threshold for Auto-compact", "Umbral absoluto de tokens para Auto-compactar"),
           current: cfg.autoTokenThreshold,
           options: [
-            { title: "100k tokens (muy ahorrador)", value: 100_000 },
-            { title: "120k tokens (ahorrador)", value: 120_000 },
-            { title: "150k tokens (Recomendado · evita tarifa 2x >200k)", value: 150_000 },
-            { title: "180k tokens (antes de 200k)", value: 180_000 },
-            { title: "Solo usar porcentaje (sin tope fijo)", value: 0 },
+            { title: t("100k tokens (very thrifty)", "100k tokens (muy ahorrador)"), value: 100_000 },
+            { title: t("120k tokens (thrifty)", "120k tokens (ahorrador)"), value: 120_000 },
+            {
+              title: t(
+                "150k tokens (Recommended · avoids 2x pricing >200k)",
+                "150k tokens (Recomendado · evita tarifa 2x >200k)",
+              ),
+              value: 150_000,
+            },
+            { title: t("180k tokens (before 200k)", "180k tokens (antes de 200k)"), value: 180_000 },
+            { title: t("Use percentage only (no fixed cap)", "Solo usar porcentaje (sin tope fijo)"), value: 0 },
           ],
         })
         if (picked !== undefined) patch = { autoTokenThreshold: picked }
       } else if (choice === "percent") {
         const picked = await ctx.ui.dialog.select<number>({
-          title: "Umbral de porcentaje de contexto",
+          title: t("Context percentage threshold", "Umbral de porcentaje de contexto"),
           current: cfg.autoPercentThreshold,
           options: [
-            { title: "60% del contexto", value: 60 },
-            { title: "70% del contexto (Recomendado)", value: 70 },
-            { title: "80% del contexto", value: 80 },
-            { title: "90% del contexto", value: 90 },
+            { title: t("60% of context", "60% del contexto"), value: 60 },
+            { title: t("70% of context (Recommended)", "70% del contexto (Recomendado)"), value: 70 },
+            { title: t("80% of context", "80% del contexto"), value: 80 },
+            { title: t("90% of context", "90% del contexto"), value: 90 },
           ],
         })
         if (picked !== undefined) patch = { autoPercentThreshold: picked }
@@ -137,38 +205,60 @@ export async function openCompactionMenu(
     }
   }
 
+  const threshold = cfg.autoTokenThreshold > 0 ? formatTokens(cfg.autoTokenThreshold) : `${cfg.autoPercentThreshold}%`
   const action = await ctx.ui.dialog.select<string>({
-    title: `Compactar+ · Auto: ${cfg.auto ? `ON (${cfg.autoTokenThreshold > 0 ? formatTokens(cfg.autoTokenThreshold) : `${cfg.autoPercentThreshold}%`})` : "OFF"}`,
+    title: t(
+      `Compact+ · Auto: ${cfg.auto ? `ON (${threshold})` : "OFF"}`,
+      `Compactar+ · Auto: ${cfg.auto ? `ON (${threshold})` : "OFF"}`,
+    ),
     options: [
       {
-        title: "⚡ Ahorro máximo (Recomendado)",
+        title: t("⚡ Max savings (Recommended)", "⚡ Ahorro máximo (Recomendado)"),
         value: "economy",
-        description: "Poda salidas viejas y resume a ~8% del contexto para maximizar prompt cache y ahorrar dinero",
-        category: "COMPACTAR AHORA",
+        description: t(
+          "Prunes old outputs and summarizes to ~8% of context to maximize prompt cache and save money",
+          "Poda salidas viejas y resume a ~8% del contexto para maximizar prompt cache y ahorrar dinero",
+        ),
+        category: t("COMPACT NOW", "COMPACTAR AHORA"),
       },
       {
-        title: "⚖ Equilibrado (resumen + últimos 4 turnos)",
+        title: t("⚖ Balanced (summary + last 4 turns)", "⚖ Equilibrado (resumen + últimos 4 turnos)"),
         value: "balanced",
-        description: "Compacta el historial antiguo y conserva gran detalle de los últimos turnos",
-        category: "COMPACTAR AHORA",
+        description: t(
+          "Compacts older history and keeps rich detail for recent turns",
+          "Compacta el historial antiguo y conserva gran detalle de los últimos turnos",
+        ),
+        category: t("COMPACT NOW", "COMPACTAR AHORA"),
       },
       {
-        title: "✂ Podar salidas pesadas de herramientas",
+        title: t("✂ Prune heavy tool outputs", "✂ Podar salidas pesadas de herramientas"),
         value: "prune",
-        description: "Elimina logs/lecturas gigantes viejas manteniendo la conversación completa",
-        category: "COMPACTAR AHORA",
+        description: t(
+          "Removes old giant logs/reads while keeping the full conversation",
+          "Elimina logs/lecturas gigantes viejas manteniendo la conversación completa",
+        ),
+        category: t("COMPACT NOW", "COMPACTAR AHORA"),
       },
       {
-        title: "🗜 Micro-resumen extremo (~4% ctx)",
+        title: t("🗜 Extreme micro-summary (~4% ctx)", "🗜 Micro-resumen extremo (~4% ctx)"),
         value: "micro",
-        description: "Viñetas mínimas con decisiones, archivos y próximo paso para gastar lo mínimo",
-        category: "COMPACTAR AHORA",
+        description: t(
+          "Minimal bullets with decisions, files and next step to spend as little as possible",
+          "Viñetas mínimas con decisiones, archivos y próximo paso para gastar lo mínimo",
+        ),
+        category: t("COMPACT NOW", "COMPACTAR AHORA"),
       },
       {
-        title: `⚙ Configurar modo Auto (${cfg.auto ? "ON" : "OFF"} · ${cfg.autoTokenThreshold > 0 ? formatTokens(cfg.autoTokenThreshold) : `${cfg.autoPercentThreshold}%`})`,
+        title: t(
+          `⚙ Configure Auto mode (${cfg.auto ? "ON" : "OFF"} · ${threshold})`,
+          `⚙ Configurar modo Auto (${cfg.auto ? "ON" : "OFF"} · ${threshold})`,
+        ),
         value: "config",
-        description: "Activar/desactivar auto-compactación, umbrales, pre-poda y uso de small_model",
-        category: "AJUSTES",
+        description: t(
+          "Enable/disable auto-compaction, thresholds, pre-pruning and small_model usage",
+          "Activar/desactivar auto-compactación, umbrales, pre-poda y uso de small_model",
+        ),
+        category: t("SETTINGS", "AJUSTES"),
       },
     ],
   })

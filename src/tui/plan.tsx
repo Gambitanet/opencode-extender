@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import type { TuiPlusClient } from "../rpc.js"
 import { openEditor } from "./editor-dialog.js"
+import { t } from "./i18n.js"
 import { shortText } from "./util.js"
 
 /** Busca el último texto generado por el agente `plan` en los mensajes de la sesión. */
@@ -31,7 +32,7 @@ export async function openPlanPopup(
   sessionID: string,
   root: string,
 ): Promise<void> {
-  const title = shortText(ctx.data.session.get(sessionID)?.title, "Sesión")
+  const title = shortText(ctx.data.session.get(sessionID)?.title, t("Session", "Sesión"))
   let content = ""
   let exists = false
   try {
@@ -48,10 +49,15 @@ export async function openPlanPopup(
   openEditor(ctx, {
     title: `Plan · ${title}`,
     initial: content,
-    hint: exists ? "Ctrl+S guardar · Esc cerrar" : "Sin plan guardado: escribe o edita y pulsa Ctrl+S",
+    hint: exists
+      ? t("Ctrl+S save · Esc close", "Ctrl+S guardar · Esc cerrar")
+      : t(
+          "No saved plan: write or edit and press Ctrl+S",
+          "Sin plan guardado: escribe o edita y pulsa Ctrl+S",
+        ),
     onSave: async (value) => {
       await rpc.savePlan({ root, sessionID, content: value })
-      return "Plan guardado ✓"
+      return t("Plan saved ✓", "Plan guardado ✓")
     },
   })
 }

@@ -2,6 +2,7 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { BoxRenderable, MouseButton } from "@opentui/core"
 import { Portal, useTerminalDimensions } from "@opentui/solid"
 import { For, createSignal, onCleanup } from "solid-js"
+import { t } from "./i18n.js"
 import { palette } from "./ui.js"
 import { deferAction } from "./util.js"
 
@@ -40,15 +41,15 @@ export function ContextMenu(props: {
   props.context.keymap.layer(() => ({
     mode: "menu",
     commands: [
-      { bind: "escape,ctrl+c", title: "Cerrar menú", group: "Extender", run: props.onClose },
-      { bind: "up,k", title: "Acción anterior", group: "Extender", run: () => setIndex((i) => Math.max(0, i - 1)) },
+      { bind: "escape,ctrl+c", title: t("Close menu", "Cerrar menú"), group: "Extender", run: props.onClose },
+      { bind: "up,k", title: t("Previous action", "Acción anterior"), group: "Extender", run: () => setIndex((i) => Math.max(0, i - 1)) },
       {
         bind: "down,j",
-        title: "Acción siguiente",
+        title: t("Next action", "Acción siguiente"),
         group: "Extender",
         run: () => setIndex((i) => Math.min(props.items.length - 1, i + 1)),
       },
-      { bind: "return", title: "Ejecutar acción", group: "Extender", run: () => run(props.items[index()]) },
+      { bind: "return", title: t("Run action", "Ejecutar acción"), group: "Extender", run: () => run(props.items[index()]) },
     ],
   }))
 

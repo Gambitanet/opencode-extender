@@ -63,12 +63,19 @@ export default Plugin.define({
           name: String(input.name ?? ""),
           description: typeof input.description === "string" ? input.description : "",
         }),
-      saveSkillOverride: async (input: { root?: string; scope: "global" | "project"; name: string; content: string }) =>
+      saveSkillOverride: async (input: {
+        root?: string
+        scope: "global" | "project"
+        name: string
+        content: string
+        mustNotExist?: boolean
+      }) =>
         saveSkillOverride({
           root: String(input.root ?? ""),
           scope: input.scope === "project" ? "project" : "global",
           name: String(input.name ?? ""),
           content: String(input.content ?? ""),
+          mustNotExist: Boolean(input.mustNotExist),
         }),
       removeSkill: async (input: { root?: string; path: string }) =>
         removeSkillFile({ root: String(input.root ?? ""), path: String(input.path ?? "") }),

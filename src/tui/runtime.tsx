@@ -4,6 +4,7 @@ import { For, Show, createEffect, createMemo, createSignal, onMount } from "soli
 import { ActionButton } from "./components.js"
 import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openDiffViewer } from "./diff-dialog.js"
+import { tr, type UiLanguagePref } from "./i18n.js"
 import { palette, type SidebarNav } from "./ui.js"
 import { deferAction, errorMessage, formatCost, openSession, shortText } from "./util.js"
 
@@ -14,9 +15,11 @@ export function RuntimeTab(props: {
   root: string
   query: string
   nav?: SidebarNav
+  language?: UiLanguagePref
 }) {
   const ctx = props.context
   const c = palette(ctx.theme)
+  const L = (en: string, es: string) => tr(props.language, en, es)
   const location = createMemo(() => ({ directory: props.root }))
   const [menu, setMenu] = createSignal<{ title: string; x: number; y: number; items: MenuEntry[] }>()
 
@@ -74,7 +77,7 @@ export function RuntimeTab(props: {
   const viewShellOutput = async (shell: any) => {
     try {
       const res = await ctx.client.shell.output({ id: shell.id, location: location(), limit: 65536 })
-      const text = res?.data?.output || "(Sin salida todavía)"
+      const text = res?.data?.output || L("(No output yet)", "(Sin salida todavía)")
       openDiffViewer(ctx, `Shell · ${shell.command.slice(0, 48)}`, text)
     } catch (error) {
       ctx.ui.toast.show({ title: "Shell", message: errorMessage(error), variant: "error" })
@@ -86,7 +89,7 @@ export function RuntimeTab(props: {
       await ctx.client.shell.remove({ id: shell.id, location: location() })
       ctx.data.shell.invalidate(location())
       sync()
-      ctx.ui.toast.show({ message: "Shell eliminada", variant: "info" })
+      ctx.ui.toast.show({ message: L("Shell removed", "Shell eliminada"), variant: "info" })
     } catch (error) {
       ctx.ui.toast.show({ title: "Shell", message: errorMessage(error), variant: "error" })
     }
@@ -95,16 +98,16 @@ export function RuntimeTab(props: {
   const interruptSubagent = async (sessionID: string) => {
     try {
       await ctx.client.session.interrupt({ sessionID })
-      ctx.ui.toast.show({ message: "Subagente interrumpido", variant: "info" })
+      ctx.ui.toast.show({ message: L("Subagent interrupted", "Subagente interrumpido"), variant: "info" })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Subagente", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("Subagent", "Subagente"), message: errorMessage(error), variant: "error" })
     }
   }
 
   const cancelJob = async (job: any) => {
     try {
       await ctx.client.experimental.job.cancel({ id: String(job.id ?? job.jobID ?? "") } as any)
-      ctx.ui.toast.show({ message: "Job cancelado", variant: "info" })
+      ctx.ui.toast.show({ message: L("Job cancelled", "Job cancelado"), variant: "info" })
     } catch (error) {
       ctx.ui.toast.show({ title: "Job", message: errorMessage(error), variant: "error" })
     }
@@ -114,21 +117,21 @@ export function RuntimeTab(props: {
     <box flexDirection="column" width="100%" gap={1}>
       <box flexDirection="row" justifyContent="space-between" alignItems="center" height={1} flexShrink={0}>
         <text fg={c.muted} wrapMode="none">
-          {`Agentes: ${subagents().length} · Shells: ${shells().length}`}
+          {L(`Agents: ${subagents().length} · Shells: ${shells().length}`, `Agentes: ${subagents().length} · Shells: ${shells().length}`)}
         </text>
-        <ActionButton theme={ctx.theme} label="↻ Sync" onPress={sync} />
+        <ActionButton theme={ctx.theme} label={L("↻ Sync", "↻ Sincronizar")} onPress={sync} />
       </box>
 
       <box flexDirection="column" width="100%">
         <box paddingLeft={1} paddingRight={1} height={1} backgroundColor={c.bgHigh}>
           <text fg={c.text} wrapMode="none">
-            <b>{`Subagentes (${subagents().length})`}</b>
+            <b>{L(`Subagents (${subagents().length})`, `Subagentes (${subagents().length})`)}</b>
           </text>
         </box>
         <Show when={subagents().length === 0}>
           <box paddingLeft={1} paddingTop={0}>
             <text fg={c.muted} wrapMode="none">
-              Ningún subagente en esta sesión.
+              {L("No subagents in this session.", "Ningún subagente en esta sesión.")}
             </text>
           </box>
         </Show>
@@ -149,12 +152,12 @@ export function RuntimeTab(props: {
                     event.preventDefault()
                     event.stopPropagation()
                     setMenu({
-                      title: shortText(sub.title, "Subagente"),
+                      title: shortText(sub.title, L("Subagent", "Subagente")),
                       x: event.x,
                       y: event.y,
                       items: [
-                        { label: "Abrir sesión del subagente", run: () => openSession(ctx, sub.id) },
-                        ...(busy() ? [{ label: "Interrumpir", danger: true, run: () => void interruptSubagent(sub.id) }] : []),
+                        { label: L("Open subagent session", "Abrir sesión del subagente"), run: () => openSession(ctx, sub.id) },
+                        ...(busy() ? [{ label: L("Interrupt", "Interrumpir"), danger: true, run: () => void interruptSubagent(sub.id) }] : []),
                       ],
                     })
                     return
@@ -196,7 +199,7 @@ export function RuntimeTab(props: {
         <Show when={shells().length === 0}>
           <box paddingLeft={1}>
             <text fg={c.muted} wrapMode="none">
-              Ninguna shell en segundo plano.
+              {L("No background shells.", "Ninguna shell en segundo plano.")}
             </text>
           </box>
         </Show>
@@ -220,8 +223,12 @@ export function RuntimeTab(props: {
                       x: event.x,
                       y: event.y,
                       items: [
-                        { label: "Ver salida", run: () => void viewShellOutput(sh) },
-                        { label: running() ? "Detener / eliminar" : "Eliminar registro", danger: true, run: () => void removeShell(sh) },
+                        { label: L("View output", "Ver salida"), run: () => void viewShellOutput(sh) },
+                        {
+                          label: running() ? L("Stop / remove", "Detener / eliminar") : L("Remove record", "Eliminar registro"),
+                          danger: true,
+                          run: () => void removeShell(sh),
+                        },
                       ],
                     })
                     return
@@ -256,7 +263,7 @@ export function RuntimeTab(props: {
         <box flexDirection="column" width="100%">
           <box paddingLeft={1} paddingRight={1} height={1} backgroundColor={c.bgHigh}>
             <text fg={c.text} wrapMode="none">
-              <b>{`Jobs activos (${jobs().length})`}</b>
+              <b>{L(`Active jobs (${jobs().length})`, `Jobs activos (${jobs().length})`)}</b>
             </text>
           </box>
           <For each={jobs()}>
@@ -274,7 +281,7 @@ export function RuntimeTab(props: {
                     title: String(job.type ?? "Job"),
                     x: event.x,
                     y: event.y,
-                    items: [{ label: "Cancelar job", danger: true, run: () => void cancelJob(job) }],
+                    items: [{ label: L("Cancel job", "Cancelar job"), danger: true, run: () => void cancelJob(job) }],
                   })
                 }}
               >

@@ -5,7 +5,7 @@ import type { ExtenderClient, OnlineAgentItem } from "../rpc.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openEditor } from "./editor-dialog.js"
-import { tr, type UiLanguagePref } from "./i18n.js"
+import { getActiveLanguagePref, tr, type UiLanguagePref } from "./i18n.js"
 import { palette, type SidebarNav } from "./ui.js"
 import { deferAction, errorMessage, filterSelectOptions, isDoubleClick, shortText } from "./util.js"
 
@@ -39,7 +39,7 @@ export async function openOnlineAgentSearch(
   limit = 30,
   lang?: UiLanguagePref,
 ): Promise<void> {
-  const L = (en: string, es: string) => tr(lang, en, es)
+  const L = (en: string, es: string) => tr(lang ?? getActiveLanguagePref(), en, es)
   const query =
     directSearch || initialQuery.trim()
       ? initialQuery.trim()

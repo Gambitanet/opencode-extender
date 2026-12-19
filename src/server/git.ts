@@ -95,7 +95,7 @@ export async function gitDiff(root: string, file?: string, staged?: boolean): Pr
 export async function gitCommit(root: string, message: string, addAll = true): Promise<{ ok: boolean; output: string }> {
   const cwd = resolve(expandHome(root || "."))
   const cleanMsg = message.trim()
-  if (!cleanMsg) throw new Error("El mensaje de commit no puede estar vacío")
+  if (!cleanMsg) throw new Error("Commit message cannot be empty")
   if (addAll) {
     await runGit(cwd, ["add", "-A"])
   }
@@ -106,7 +106,7 @@ export async function gitCommit(root: string, message: string, addAll = true): P
 export async function gitWorktree(root: string, name: string): Promise<{ directory: string; branch: string }> {
   const cwd = resolve(expandHome(root || "."))
   const slug = slugify(name)
-  if (!slug) throw new Error("Nombre de worktree inválido")
+  if (!slug) throw new Error("Invalid worktree name")
   const parent = dirname(cwd)
   const repoName = cwd.split("/").pop() || "repo"
   const targetDir = join(parent, `${repoName}-${slug}`)

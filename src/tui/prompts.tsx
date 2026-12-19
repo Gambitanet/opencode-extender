@@ -1,7 +1,7 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import type { ExtenderClient, OnlinePromptItem, PromptTemplate } from "../rpc.js"
 import { openEditor } from "./editor-dialog.js"
-import { tr, type UiLanguagePref } from "./i18n.js"
+import { getActiveLanguagePref, t, tr, type UiLanguagePref } from "./i18n.js"
 import { currentSessionID, errorMessage, filterSelectOptions, sessionRoot } from "./util.js"
 
 const PINNED_PROMPT_ACTIONS = new Set<unknown>(["__ai__", "__online__", "__new__"])
@@ -56,7 +56,7 @@ async function createPromptWithAI(
   currentSid: string | undefined,
   lang?: UiLanguagePref,
 ): Promise<void> {
-  const L = (en: string, es: string) => tr(lang, en, es)
+  const L = (en: string, es: string) => tr(lang ?? getActiveLanguagePref(), en, es)
 
   const idea = await ctx.ui.dialog.prompt({
     title: L("✨ Create prompt with AI", "✨ Crear prompt con IA"),
@@ -74,7 +74,7 @@ async function createPromptWithAI(
   const category = await ctx.ui.dialog.prompt({
     title: L("✨ Suggested category (optional)", "✨ Categoría sugerida (opcional)"),
     value: "AI",
-    placeholder: "Code, Debug, Security, Git, Data, DevOps…",
+    placeholder: L("Code, Debug, Security, Git, Data, DevOps…", "Código, Debug, Seguridad, Git, Datos, DevOps…"),
   })
   if (category === undefined) return
   const cleanCategory = category.trim() || "AI"
@@ -180,7 +180,7 @@ async function searchOnlinePromptsDialog(
   sid: string | undefined,
   lang?: UiLanguagePref,
 ): Promise<void> {
-  const L = (en: string, es: string) => tr(lang, en, es)
+  const L = (en: string, es: string) => tr(lang ?? getActiveLanguagePref(), en, es)
 
   const query = await ctx.ui.dialog.prompt({
     title: L("🌐 Search prompts online", "🌐 Buscar prompts en internet"),
@@ -268,7 +268,7 @@ export async function openPromptsDialog(
   sessionID?: string,
   lang?: UiLanguagePref,
 ): Promise<void> {
-  const L = (en: string, es: string) => tr(lang, en, es)
+  const L = (en: string, es: string) => tr(lang ?? getActiveLanguagePref(), en, es)
   const sid = sessionID ?? currentSessionID(ctx)
   let prompts: PromptTemplate[] = []
   try {
@@ -283,13 +283,13 @@ export async function openPromptsDialog(
     const title = await ctx.ui.dialog.prompt({
       title: existing ? L("Edit prompt · title", "Editar prompt · título") : L("New prompt · title", "Nuevo prompt · título"),
       value: existing?.title ?? "",
-      placeholder: "e.g. Review PR / Write tests",
+      placeholder: L("e.g. Review PR / Write tests", "Ej. Revisar PR / Escribir tests"),
     })
     if (!title || !title.trim()) return
     const category = await ctx.ui.dialog.prompt({
       title: L("Prompt category", "Categoría del prompt"),
       value: existing?.category ?? "General",
-      placeholder: "Git, Debug, Quality, Security, Data, Code…",
+      placeholder: L("Git, Debug, Quality, Security, Data, Code…", "Git, Debug, Calidad, Seguridad, Datos, Código…"),
     })
     if (category === undefined) return
 

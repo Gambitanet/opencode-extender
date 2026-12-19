@@ -24,3 +24,19 @@ export function resolveLocale(pref?: UiLanguagePref): UiLocale {
 export function tr(pref: UiLanguagePref | undefined, en: string, es: string): string {
   return resolveLocale(pref) === "es" ? es : en
 }
+
+let activeLanguagePref: UiLanguagePref = "auto"
+
+/** Registra la preferencia de idioma activa para diálogos y menús que no reciben props. */
+export function setActiveLanguagePref(pref: UiLanguagePref | undefined): void {
+  activeLanguagePref = pref ?? "auto"
+}
+
+export function getActiveLanguagePref(): UiLanguagePref {
+  return activeLanguagePref
+}
+
+/** Traduce usando la preferencia activa registrada por la TUI (fallback: auto). */
+export function t(en: string, es: string): string {
+  return tr(activeLanguagePref, en, es)
+}

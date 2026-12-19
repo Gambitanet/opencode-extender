@@ -2,6 +2,7 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { MouseButton } from "@opentui/core"
 import { For, Show, createEffect, createMemo, createSignal, onMount } from "solid-js"
 import type { ExtenderClient } from "../rpc.js"
+import { applySkillFrontmatterName, splitAbsolutePath } from "../shared.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openEditor } from "./editor-dialog.js"
@@ -14,12 +15,22 @@ function isLocalSkillPath(path: string): boolean {
   return path.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(path)
 }
 
+function readAbsolute(rpc: ExtenderClient, path: string) {
+  const { root, name } = splitAbsolutePath(path)
+  return rpc.readFile({ root, path: name })
+}
+
+function writeAbsolute(rpc: ExtenderClient, path: string, content: string) {
+  const { root, name } = splitAbsolutePath(path)
+  return rpc.writeFile({ root, path: name, content })
+}
+
 function buildBuiltinSkillMarkdown(skill: any): string {
   const id = String(skill.id ?? skill.name ?? "skill")
   const desc = String(skill.description ?? "").replace(/\r?\n/g, " ").trim()
   const rawContent = String(skill.content ?? "").trim()
   if (rawContent.startsWith("---")) return `${rawContent}\n`
-  return `---\nname: ${id}\ndescription: ${JSON.stringify(desc || id)}\n---\n\n${rawContent || `# ${skill.name ?? id}\n\n${desc}`}\n`
+  return `---\nname: ${JSON.stringify(id)}\ndescription: ${JSON.stringify(desc || id)}\n---\n\n${rawContent || `# ${skill.name ?? id}\n\n${desc}`}\n`
 }
 
 export function SkillsTab(props: {
@@ -64,7 +75,7 @@ export function SkillsTab(props: {
 
     if (local) {
       try {
-        const file = await props.rpc.readFile({ root: "/", path: rawPath.replace(/^\/+/, "") })
+        const file = await readAbsolute(props.rpc, rawPath)
         if (file.binary) {
           ctx.ui.toast.show({
             message: L("Binary or too large for internal editor", "Archivo binario o demasiado grande"),
@@ -77,7 +88,7 @@ export function SkillsTab(props: {
           initial: file.content,
           hint: `${rawPath} · Ctrl+S ${L("save", "guardar")} · Esc ${L("close", "cerrar")}`,
           onSave: async (content) => {
-            await props.rpc.writeFile({ root: "/", path: rawPath.replace(/^\/+/, ""), content })
+            await writeAbsolute(props.rpc, rawPath, content)
             sync()
             return L("Skill saved ✓", "Skill guardada ✓")
           },
@@ -128,21 +139,32 @@ export function SkillsTab(props: {
     let initial = buildBuiltinSkillMarkdown(skill)
     const rawPath = String(skill.path ?? "")
     if (isLocalSkillPath(rawPath)) {
-      const file = await props.rpc.readFile({ root: "/", path: rawPath.replace(/^\/+/, "") }).catch(() => undefined)
+      const file = await readAbsolute(props.rpc, rawPath).catch(() => undefined)
       if (file && !file.binary) initial = file.content
     }
-    const res = await props.rpc.saveSkillOverride({
-      root: props.root,
-      scope: "global",
-      name: newName.trim(),
-      content: initial,
-    })
+    const targetName = newName.trim()
+    // Mantiene el frontmatter coherente con el nombre de la copia (name: "<slug>")
+    const renamed = applySkillFrontmatterName(initial, targetName, String(skill.description ?? ""))
+    let res: { path: string }
+    try {
+      res = await props.rpc.saveSkillOverride({
+        root: props.root,
+        scope: "global",
+        name: targetName,
+        content: renamed,
+        mustNotExist: true,
+      })
+    } catch (error) {
+      ctx.ui.toast.show({ title: L("Duplicate skill", "Duplicar skill"), message: errorMessage(error), variant: "warning" })
+      return
+    }
     sync()
     openEditor(ctx, {
-      title: `Skill · ${newName.trim()}`,
-      initial,
+      title: `Skill · ${targetName}`,
+      initial: renamed,
+      hint: `${res.path} · Ctrl+S ${L("save", "guardar")} · Esc ${L("close", "cerrar")}`,
       onSave: async (content) => {
-        await props.rpc.writeFile({ root: "/", path: res.path.replace(/^\/+/, ""), content })
+        await writeAbsolute(props.rpc, res.path, content)
         sync()
         return L("Skill saved ✓", "Skill guardada ✓")
       },
@@ -203,13 +225,13 @@ export function SkillsTab(props: {
         message: created.path,
         variant: "success",
       })
-      const file = await props.rpc.readFile({ root: "/", path: created.path.replace(/^\/+/, "") }).catch(() => undefined)
+      const file = await readAbsolute(props.rpc, created.path).catch(() => undefined)
       if (file && !file.binary) {
         openEditor(ctx, {
           title: `Skill · ${name.trim()}`,
           initial: file.content,
           onSave: async (content) => {
-            await props.rpc.writeFile({ root: "/", path: created.path.replace(/^\/+/, ""), content })
+            await writeAbsolute(props.rpc, created.path, content)
             sync()
             return L("Skill saved ✓", "Skill guardada ✓")
           },

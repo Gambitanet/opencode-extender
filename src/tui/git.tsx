@@ -4,6 +4,7 @@ import { For, Show, createEffect, createMemo, createSignal, onMount } from "soli
 import type { ExtenderClient, GitFileEntry, GitStatusResult } from "../rpc.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { openDiffViewer } from "./diff-dialog.js"
+import { tr, type UiLanguagePref } from "./i18n.js"
 import { palette, type SidebarNav } from "./ui.js"
 import { deferAction, errorMessage, openSession } from "./util.js"
 
@@ -13,9 +14,11 @@ export function GitTab(props: {
   root: string
   query: string
   nav?: SidebarNav
+  language?: UiLanguagePref
 }) {
   const ctx = props.context
   const c = palette(ctx.theme)
+  const L = (en: string, es: string) => tr(props.language, en, es)
   const [status, setStatus] = createSignal<GitStatusResult>()
   const [loading, setLoading] = createSignal(false)
   const [failure, setFailure] = createSignal<string>()
@@ -76,7 +79,7 @@ export function GitTab(props: {
     }
     try {
       const res = await props.rpc.gitDiff({ root: props.root })
-      openDiffViewer(ctx, `${status()?.branch || "HEAD"} (working tree)`, res.patch)
+      openDiffViewer(ctx, `${status()?.branch || "HEAD"} (${L("working tree", "árbol de trabajo")})`, res.patch)
     } catch (error) {
       ctx.ui.toast.show({ title: "Git diff", message: errorMessage(error), variant: "error" })
     }
@@ -84,14 +87,14 @@ export function GitTab(props: {
 
   const quickCommit = async () => {
     const message = await ctx.ui.dialog.prompt({
-      title: "Git commit rápido (git add -A && commit)",
-      placeholder: "feat: describir los cambios",
+      title: L("Quick Git commit (git add -A && commit)", "Git commit rápido (git add -A && commit)"),
+      placeholder: L("feat: describe the changes", "feat: describir los cambios"),
     })
     if (!message || !message.trim()) return
     try {
       await props.rpc.gitCommit({ root: props.root, message: message.trim(), addAll: true })
       await refresh()
-      ctx.ui.toast.show({ title: "Commit creado ✓", message: message.trim(), variant: "success" })
+      ctx.ui.toast.show({ title: L("Commit created ✓", "Commit creado ✓"), message: message.trim(), variant: "success" })
     } catch (error) {
       ctx.ui.toast.show({ title: "Git commit", message: errorMessage(error), variant: "error" })
     }
@@ -99,8 +102,11 @@ export function GitTab(props: {
 
   const createWorktree = async () => {
     const name = await ctx.ui.dialog.prompt({
-      title: "Nuevo Git Worktree",
-      description: "Crea un worktree aislado y abre una nueva sesión en él",
+      title: L("New Git Worktree", "Nuevo Git Worktree"),
+      description: L(
+        "Creates an isolated worktree and opens a new session in it",
+        "Crea un worktree aislado y abre una nueva sesión en él",
+      ),
       placeholder: "fix-login",
     })
     if (!name || !name.trim()) return
@@ -108,7 +114,7 @@ export function GitTab(props: {
       const wt = await props.rpc.gitWorktree({ root: props.root, name: name.trim() })
       const created: any = await ctx.client.session.create({ location: { directory: wt.directory }, title: `WT: ${name.trim()}` })
       if (created?.id) openSession(ctx, String(created.id))
-      ctx.ui.toast.show({ title: "Worktree creado", message: `${wt.branch} → ${wt.directory}`, variant: "success" })
+      ctx.ui.toast.show({ title: L("Worktree created", "Worktree creado"), message: `${wt.branch} → ${wt.directory}`, variant: "success" })
     } catch (error) {
       ctx.ui.toast.show({ title: "Worktree", message: errorMessage(error), variant: "error" })
     }
@@ -131,7 +137,7 @@ export function GitTab(props: {
       </box>
 
       <Show when={loading() && !status()}>
-        <EmptyState theme={ctx.theme} message="Comprobando estado Git…" />
+        <EmptyState theme={ctx.theme} message={L("Checking Git status…", "Comprobando estado Git…")} />
       </Show>
 
       <Show when={failure()}>
@@ -143,7 +149,13 @@ export function GitTab(props: {
       </Show>
 
       <Show when={status() && !status()!.isRepo}>
-        <EmptyState theme={ctx.theme} message="La carpeta de esta sesión no es un repositorio Git." />
+        <EmptyState
+          theme={ctx.theme}
+          message={L(
+            "This session's folder is not a Git repository.",
+            "La carpeta de esta sesión no es un repositorio Git.",
+          )}
+        />
       </Show>
 
       <Show when={status()?.isRepo}>
@@ -157,7 +169,10 @@ export function GitTab(props: {
         </box>
 
         <Show when={files().length === 0}>
-          <EmptyState theme={ctx.theme} message={props.query.trim() ? "Sin archivos coincidentes." : "Árbol de trabajo limpio ✓"} />
+          <EmptyState
+            theme={ctx.theme}
+            message={props.query.trim() ? L("No matching files.", "Sin archivos coincidentes.") : L("Working tree clean ✓", "Árbol de trabajo limpio ✓")}
+          />
         </Show>
 
         <box flexDirection="column" width="100%">
@@ -203,7 +218,7 @@ export function GitTab(props: {
         <Show when={files().length > 0}>
           <box paddingLeft={1}>
             <text fg={c.faint} wrapMode="none" truncate>
-              clic: ver diff en popup
+              {L("click: view diff in popup", "clic: ver diff en popup")}
             </text>
           </box>
         </Show>

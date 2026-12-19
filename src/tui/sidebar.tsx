@@ -15,7 +15,7 @@ import { ActionButton, Divider } from "./components.js"
 import { FilesTab } from "./files.js"
 import { GitTab } from "./git.js"
 import { openOnlineMcpSearch, openOnlineSkillSearch } from "./hub-dialog.js"
-import { tr } from "./i18n.js"
+import { setActiveLanguagePref, tr } from "./i18n.js"
 import { McpTab } from "./mcp.js"
 import { openPlanPopup } from "./plan.js"
 import { RuntimeTab } from "./runtime.js"
@@ -50,6 +50,8 @@ export function Sidebar(props: {
   const c = palette(ctx.theme)
   const prefs = props.prefs
   const updatePrefs = (mutation: (draft: UiState) => void) => props.updatePrefs(mutation).catch(() => undefined)
+  setActiveLanguagePref(prefs.language)
+  createEffect(() => setActiveLanguagePref(prefs.language))
   const L = (en: string, es: string) => tr(prefs.language, en, es)
 
   const [query, setQuery] = createSignal("")
@@ -481,6 +483,7 @@ export function Sidebar(props: {
             query={query()}
             onOpenPlan={openPlan}
             nav={nav}
+            language={prefs.language}
           />
         </Show>
         <Show when={activeTab() === "agents"}>
@@ -496,7 +499,15 @@ export function Sidebar(props: {
           />
         </Show>
         <Show when={activeTab() === "mcp"}>
-          <McpTab context={ctx} rpc={props.rpc} root={root()} query={query()} nav={nav} />
+          <McpTab
+            context={ctx}
+            rpc={props.rpc}
+            root={root()}
+            query={query()}
+            nav={nav}
+            language={prefs.language}
+            hubLimit={hubLimit()}
+          />
         </Show>
         <Show when={activeTab() === "skills"}>
           <SkillsTab
@@ -510,13 +521,20 @@ export function Sidebar(props: {
           />
         </Show>
         <Show when={activeTab() === "files"}>
-          <FilesTab context={ctx} rpc={props.rpc} root={root()} query={query()} nav={nav} />
+          <FilesTab context={ctx} rpc={props.rpc} root={root()} query={query()} nav={nav} language={prefs.language} />
         </Show>
         <Show when={activeTab() === "git"}>
-          <GitTab context={ctx} rpc={props.rpc} root={root()} query={query()} nav={nav} />
+          <GitTab context={ctx} rpc={props.rpc} root={root()} query={query()} nav={nav} language={prefs.language} />
         </Show>
         <Show when={activeTab() === "runtime"}>
-          <RuntimeTab context={ctx} sessionID={activeSessionID()} root={root()} query={query()} nav={nav} />
+          <RuntimeTab
+            context={ctx}
+            sessionID={activeSessionID()}
+            root={root()}
+            query={query()}
+            nav={nav}
+            language={prefs.language}
+          />
         </Show>
       </box>
 

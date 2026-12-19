@@ -3,6 +3,7 @@ import type { TextareaRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createSignal, onMount } from "solid-js"
 import { ActionButton } from "./components.js"
+import { t } from "./i18n.js"
 import { palette } from "./ui.js"
 
 export interface EditorOptions {
@@ -27,13 +28,13 @@ export function openEditor(ctx: Plugin.Context, options: EditorOptions): void {
     const save = async () => {
       if (!area || busy()) return
       setBusy(true)
-      setStatus("Guardando…")
+      setStatus(t("Saving…", "Guardando…"))
       try {
         const result = await options.onSave(area.plainText)
         if (result === false) {
-          setStatus("No guardado")
+          setStatus(t("Not saved", "No guardado"))
         } else {
-          setStatus(typeof result === "string" ? result : "Guardado ✓")
+          setStatus(typeof result === "string" ? result : t("Saved ✓", "Guardado ✓"))
         }
       } catch (error) {
         setStatus(`Error: ${error instanceof Error ? error.message : String(error)}`)
@@ -48,7 +49,7 @@ export function openEditor(ctx: Plugin.Context, options: EditorOptions): void {
       commands: [
         {
           id: "extender.editor.save",
-          title: "Guardar editor",
+          title: t("Save editor", "Guardar editor"),
           group: "Extender",
           bind: "ctrl+s",
           run: () => {
@@ -57,7 +58,7 @@ export function openEditor(ctx: Plugin.Context, options: EditorOptions): void {
         },
         {
           id: "extender.editor.close",
-          title: "Cerrar editor",
+          title: t("Close editor", "Cerrar editor"),
           group: "Extender",
           bind: "escape",
           run: () => ctx.ui.dialog.clear(),
@@ -98,16 +99,22 @@ export function openEditor(ctx: Plugin.Context, options: EditorOptions): void {
             textColor={c.text}
             focusedBackgroundColor={c.bgRaised}
             focusedTextColor={c.text}
-            placeholder="Escribe aquí…"
+            placeholder={t("Type here…", "Escribe aquí…")}
           />
         </box>
         <box flexDirection="row" justifyContent="space-between" alignItems="center" height={1} flexShrink={0} gap={1}>
           <text fg={c.muted} wrapMode="none" truncate flexGrow={1} minWidth={0}>
-            {status() || options.hint || "Ctrl+S guardar · Esc cerrar"}
+            {status() || options.hint || t("Ctrl+S save · Esc close", "Ctrl+S guardar · Esc cerrar")}
           </text>
           <box flexDirection="row" gap={1} flexShrink={0}>
-            <ActionButton theme={ctx.theme} label={busy() ? "Guardando…" : "Guardar"} variant="primary" disabled={busy()} onPress={() => void save()} />
-            <ActionButton theme={ctx.theme} label="Cerrar" onPress={() => ctx.ui.dialog.clear()} />
+            <ActionButton
+              theme={ctx.theme}
+              label={busy() ? t("Saving…", "Guardando…") : t("Save", "Guardar")}
+              variant="primary"
+              disabled={busy()}
+              onPress={() => void save()}
+            />
+            <ActionButton theme={ctx.theme} label={t("Close", "Cerrar")} onPress={() => ctx.ui.dialog.clear()} />
           </box>
         </box>
       </box>

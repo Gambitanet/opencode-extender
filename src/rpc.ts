@@ -161,7 +161,13 @@ export const ExtenderRpc = {
     },
     saveSkillOverride: {
       input: object(
-        { root: text, scope: { type: "string", enum: ["global", "project"] }, name: text, content: text },
+        {
+          root: text,
+          scope: { type: "string", enum: ["global", "project"] },
+          name: text,
+          content: text,
+          mustNotExist: bool,
+        },
         ["scope", "name", "content"],
       ),
       output: anyObj,
@@ -303,6 +309,7 @@ export interface ExtenderClient {
     scope: "global" | "project"
     name: string
     content: string
+    mustNotExist?: boolean
   }): Promise<{ path: string }>
   removeSkill(input: { root: string; path: string }): Promise<{ ok: boolean }>
 
@@ -397,6 +404,7 @@ export function extenderClient(client: any): ExtenderClient {
         scope: input.scope,
         name: input.name,
         content: input.content,
+        ...(input.mustNotExist ? { mustNotExist: true } : {}),
       }),
     removeSkill: (input) => call("removeSkill", { root: input.root ?? "", path: input.path }),
     agentLocate: (input) => call("agentLocate", { root: input.root ?? "", id: input.id }),

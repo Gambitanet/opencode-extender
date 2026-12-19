@@ -2,12 +2,13 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { For } from "solid-js"
 import { ActionButton } from "./components.js"
+import { t } from "./i18n.js"
 import { palette } from "./ui.js"
 
 /** Popup visor de Diff coloreado (verde +, rojo -, azul @@) para la pestaña Git. */
 export function openDiffViewer(ctx: Plugin.Context, title: string, patch: string): void {
   const c = palette(ctx.theme)
-  const lines = (patch.trim() ? patch : "(Sin diferencias de texto)").split(/\r?\n/).slice(0, 1200)
+  const lines = (patch.trim() ? patch : t("(No text differences)", "(Sin diferencias de texto)")).split(/\r?\n/).slice(0, 1200)
 
   function DiffDialog() {
     const dimensions = useTerminalDimensions()
@@ -19,7 +20,7 @@ export function openDiffViewer(ctx: Plugin.Context, title: string, patch: string
       commands: [
         {
           id: "extender.diff.close",
-          title: "Cerrar visor diff",
+          title: t("Close diff viewer", "Cerrar visor diff"),
           group: "Extender",
           bind: "escape,q",
           run: () => ctx.ui.dialog.clear(),
@@ -62,9 +63,9 @@ export function openDiffViewer(ctx: Plugin.Context, title: string, patch: string
         </box>
         <box flexDirection="row" justifyContent="space-between" height={1} flexShrink={0}>
           <text fg={c.muted} wrapMode="none">
-            {`${lines.length} líneas · Esc / q cerrar`}
+            {t(`${lines.length} lines · Esc / q close`, `${lines.length} líneas · Esc / q cerrar`)}
           </text>
-          <ActionButton theme={ctx.theme} label="Cerrar" onPress={() => ctx.ui.dialog.clear()} />
+          <ActionButton theme={ctx.theme} label={t("Close", "Cerrar")} onPress={() => ctx.ui.dialog.clear()} />
         </box>
       </box>
     )

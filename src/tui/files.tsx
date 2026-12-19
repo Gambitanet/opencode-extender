@@ -5,6 +5,7 @@ import type { ExtenderClient, FsEntry } from "../rpc.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openEditor } from "./editor-dialog.js"
+import { tr, type UiLanguagePref } from "./i18n.js"
 import { palette, type SidebarNav } from "./ui.js"
 import {
   currentSessionID,
@@ -28,9 +29,11 @@ export function FilesTab(props: {
   root: string
   query: string
   nav?: SidebarNav
+  language?: UiLanguagePref
 }) {
   const ctx = props.context
   const c = palette(ctx.theme)
+  const L = (en: string, es: string) => tr(props.language, en, es)
   const [entries, setEntries] = createSignal<Record<string, FsEntry[]>>({})
   const [expanded, setExpanded] = createSignal<string[]>([])
   const [selected, setSelected] = createSignal<string>()
@@ -130,7 +133,11 @@ export function FilesTab(props: {
     try {
       const file = await props.rpc.readFile({ root: props.root, path: entry.path })
       if (file.binary) {
-        ctx.ui.toast.show({ title: "Archivo", message: "Binario o demasiado grande para el editor interno", variant: "warning" })
+        ctx.ui.toast.show({
+          title: L("File", "Archivo"),
+          message: L("Binary or too large for the internal editor", "Binario o demasiado grande para el editor interno"),
+          variant: "warning",
+        })
         return
       }
       openEditor(ctx, {
@@ -139,23 +146,23 @@ export function FilesTab(props: {
         onSave: async (content) => {
           await props.rpc.writeFile({ root: props.root, path: entry.path, content })
           await loadDir(parentOf(entry.path))
-          return "Archivo guardado ✓"
+          return L("File saved ✓", "Archivo guardado ✓")
         },
       })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Archivo", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("File", "Archivo"), message: errorMessage(error), variant: "error" })
     }
   }
 
   const sendEntryToChat = async (entry: FsEntry) => {
     const sid = currentSessionID(ctx)
     if (!sid) {
-      ctx.ui.toast.show({ message: "Abre una sesión para adjuntar", variant: "warning" })
+      ctx.ui.toast.show({ message: L("Open a session to attach files", "Abre una sesión para adjuntar"), variant: "warning" })
       return
     }
     const note = await ctx.ui.dialog.prompt({
-      title: `Enviar "${entry.name}" al chat`,
-      placeholder: "Pregunta o instrucción opcional (Enter envía)",
+      title: L(`Send "${entry.name}" to chat`, `Enviar "${entry.name}" al chat`),
+      placeholder: L("Optional question or instruction (Enter sends)", "Pregunta o instrucción opcional (Enter envía)"),
     })
     if (note === undefined) return
     const abs = joinPath(props.root, entry.path)
@@ -163,12 +170,13 @@ export function FilesTab(props: {
     try {
       await ctx.client.session.prompt({
         sessionID: sid,
-        text: note.trim() || `Revisa el archivo ${entry.path}`,
+        // El mensaje automático va en inglés (lo lee el modelo); el texto del usuario se respeta tal cual.
+        text: note.trim() || `Review the file ${entry.path}`,
         files: [{ uri, name: entry.name, source: { type: "uri", uri } }],
       })
-      ctx.ui.toast.show({ title: "Enviado al chat", message: entry.name, variant: "success" })
+      ctx.ui.toast.show({ title: L("Sent to chat", "Enviado al chat"), message: entry.name, variant: "success" })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Adjuntar", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("Attach", "Adjuntar"), message: errorMessage(error), variant: "error" })
     }
   }
 
@@ -185,69 +193,72 @@ export function FilesTab(props: {
     try {
       const created: any = await ctx.client.session.create({
         location: { directory },
-        title: entry.type === "directory" ? entry.name : `Archivo: ${entry.name}`,
+        title: entry.type === "directory" ? entry.name : L(`File: ${entry.name}`, `Archivo: ${entry.name}`),
       })
       if (created?.id) openSession(ctx, String(created.id))
     } catch (error) {
-      ctx.ui.toast.show({ title: "Nueva sesión", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("New session", "Nueva sesión"), message: errorMessage(error), variant: "error" })
     }
   }
 
   const newFile = async (dir: string) => {
-    const name = await ctx.ui.dialog.prompt({ title: "Nuevo archivo", placeholder: "notas.md" })
+    const name = await ctx.ui.dialog.prompt({ title: L("New file", "Nuevo archivo"), placeholder: "notes.md" })
     if (!name || !name.trim()) return
     const path = dir ? `${dir}/${name.trim()}` : name.trim()
     try {
       await props.rpc.writeFile({ root: props.root, path, content: "" })
       await loadDir(dir)
       if (dir && !expanded().includes(dir)) setExpanded((list) => [...list, dir])
-      ctx.ui.toast.show({ message: `Creado ${path}`, variant: "success" })
+      ctx.ui.toast.show({ message: L(`Created ${path}`, `Creado ${path}`), variant: "success" })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Nuevo archivo", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("New file", "Nuevo archivo"), message: errorMessage(error), variant: "error" })
     }
   }
 
   const newFolder = async (dir: string) => {
-    const name = await ctx.ui.dialog.prompt({ title: "Nueva carpeta", placeholder: "docs" })
+    const name = await ctx.ui.dialog.prompt({ title: L("New folder", "Nueva carpeta"), placeholder: "docs" })
     if (!name || !name.trim()) return
     const path = dir ? `${dir}/${name.trim()}` : name.trim()
     try {
       await props.rpc.makeDir({ root: props.root, path })
       await loadDir(dir)
       if (dir && !expanded().includes(dir)) setExpanded((list) => [...list, dir])
-      ctx.ui.toast.show({ message: `Creada ${path}`, variant: "success" })
+      ctx.ui.toast.show({ message: L(`Created ${path}`, `Creada ${path}`), variant: "success" })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Nueva carpeta", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("New folder", "Nueva carpeta"), message: errorMessage(error), variant: "error" })
     }
   }
 
   const rename = async (entry: FsEntry) => {
     const dir = parentOf(entry.path)
-    const name = await ctx.ui.dialog.prompt({ title: "Renombrar", value: entry.name })
+    const name = await ctx.ui.dialog.prompt({ title: L("Rename", "Renombrar"), value: entry.name })
     if (!name || !name.trim() || name.trim() === entry.name) return
     const to = dir ? `${dir}/${name.trim()}` : name.trim()
     try {
       await props.rpc.renamePath({ root: props.root, from: entry.path, to })
       await loadDir(dir)
-      ctx.ui.toast.show({ message: `Renombrado a ${to}`, variant: "success" })
+      ctx.ui.toast.show({ message: L(`Renamed to ${to}`, `Renombrado a ${to}`), variant: "success" })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Renombrar", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("Rename", "Renombrar"), message: errorMessage(error), variant: "error" })
     }
   }
 
   const remove = async (entry: FsEntry) => {
     const ok = await ctx.ui.dialog.confirm({
-      title: "Eliminar",
-      message: `¿Eliminar ${entry.type === "directory" ? "la carpeta" : "el archivo"} ${entry.path}?`,
-      label: { confirm: "Eliminar", cancel: "Cancelar" },
+      title: L("Delete", "Eliminar"),
+      message:
+        entry.type === "directory"
+          ? L(`Delete folder ${entry.path}?`, `¿Eliminar la carpeta ${entry.path}?`)
+          : L(`Delete file ${entry.path}?`, `¿Eliminar el archivo ${entry.path}?`),
+      label: { confirm: L("Delete", "Eliminar"), cancel: L("Cancel", "Cancelar") },
     })
     if (!ok) return
     try {
       await props.rpc.removePath({ root: props.root, path: entry.path })
       await loadDir(parentOf(entry.path))
-      ctx.ui.toast.show({ message: `Eliminado ${entry.path}`, variant: "success" })
+      ctx.ui.toast.show({ message: L(`Deleted ${entry.path}`, `Eliminado ${entry.path}`), variant: "success" })
     } catch (error) {
-      ctx.ui.toast.show({ title: "Eliminar", message: errorMessage(error), variant: "error" })
+      ctx.ui.toast.show({ title: L("Delete", "Eliminar"), message: errorMessage(error), variant: "error" })
     }
   }
 
@@ -255,18 +266,21 @@ export function FilesTab(props: {
     const dir = dirOf(entry)
     const items: MenuEntry[] = []
     if (entry.type === "file") {
-      items.push({ label: "Abrir en editor interno", run: () => void openFile(entry) })
+      items.push({ label: L("Open in internal editor", "Abrir en editor interno"), run: () => void openFile(entry) })
     }
     items.push(
-      { label: "＋ Enviar al chat", run: () => void sendEntryToChat(entry) },
+      { label: L("＋ Send to chat", "＋ Enviar al chat"), run: () => void sendEntryToChat(entry) },
       {
-        label: entry.type === "directory" ? "Nueva sesión en esta carpeta" : "Nueva sesión en su carpeta",
+        label:
+          entry.type === "directory"
+            ? L("New session in this folder", "Nueva sesión en esta carpeta")
+            : L("New session in its folder", "Nueva sesión en su carpeta"),
         run: () => void sessionInEntry(entry),
       },
-      { label: "Nuevo archivo…", run: () => void newFile(dir) },
-      { label: "Nueva carpeta…", run: () => void newFolder(dir) },
-      { label: "Renombrar…", run: () => void rename(entry) },
-      { label: "Eliminar…", danger: true, run: () => void remove(entry) },
+      { label: L("New file…", "Nuevo archivo…"), run: () => void newFile(dir) },
+      { label: L("New folder…", "Nueva carpeta…"), run: () => void newFolder(dir) },
+      { label: L("Rename…", "Renombrar…"), run: () => void rename(entry) },
+      { label: L("Delete…", "Eliminar…"), danger: true, run: () => void remove(entry) },
     )
     return items
   }
@@ -274,13 +288,16 @@ export function FilesTab(props: {
   return (
     <box flexDirection="column" width="100%" gap={1}>
       <box flexDirection="row" gap={1} height={1} flexShrink={0}>
-        <ActionButton theme={ctx.theme} label="+ Archivo" onPress={() => void newFile("")} />
-        <ActionButton theme={ctx.theme} label="+ Carpeta" onPress={() => void newFolder("")} />
+        <ActionButton theme={ctx.theme} label={L("+ File", "+ Archivo")} onPress={() => void newFile("")} />
+        <ActionButton theme={ctx.theme} label={L("+ Folder", "+ Carpeta")} onPress={() => void newFolder("")} />
         <ActionButton theme={ctx.theme} label="↻" onPress={reset} />
       </box>
 
       <Show when={!props.root}>
-        <EmptyState theme={ctx.theme} message="Abre una sesión para explorar los archivos del proyecto." />
+        <EmptyState
+          theme={ctx.theme}
+          message={L("Open a session to explore the project files.", "Abre una sesión para explorar los archivos del proyecto.")}
+        />
       </Show>
       <Show when={props.root && failure()}>
         <box paddingLeft={1} paddingRight={1}>
@@ -290,7 +307,7 @@ export function FilesTab(props: {
         </box>
       </Show>
       <Show when={props.root && !entries()[""] && !failure()}>
-        <EmptyState theme={ctx.theme} message="Cargando archivos…" />
+        <EmptyState theme={ctx.theme} message={L("Loading files…", "Cargando archivos…")} />
       </Show>
 
       <box flexDirection="column" width="100%">
@@ -358,7 +375,7 @@ export function FilesTab(props: {
       <Show when={rows().length > 0}>
         <box paddingLeft={1}>
           <text fg={c.faint} wrapMode="none" truncate>
-            doble clic: editar · clic der.: opciones
+            {L("double-click: edit · right-click: options", "doble clic: editar · clic der.: opciones")}
           </text>
         </box>
       </Show>

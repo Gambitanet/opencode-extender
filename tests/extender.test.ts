@@ -1,11 +1,42 @@
 import { describe, expect, test } from "bun:test"
-import { normalizeAgentMarkdownToV2 } from "../src/server/agents.js"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join, sep } from "node:path"
+import { locateAgent, normalizeAgentMarkdownToV2, removeAgent, saveAgent } from "../src/server/agents.js"
 import { compactionPromptFor, normalizeCompaction, pruneCompactionMessages } from "../src/server/compaction.js"
-import { parseJsonc, stripJsonComments } from "../src/server/fs.js"
+import {
+  createSkill,
+  parseJsonc,
+  pathExists,
+  removeSkillFile,
+  saveSkillOverride,
+  slugify,
+  stripJsonComments,
+} from "../src/server/fs.js"
 import { DEFAULT_PROMPTS } from "../src/server/prompts.js"
-import { resolveLocale, tr } from "../src/tui/i18n.js"
+import {
+  MAX_ATTACH_BYTES,
+  applySkillFrontmatterName,
+  buildAttachmentPromptText,
+  isAttachSizeAllowed,
+  splitAbsolutePath,
+} from "../src/shared.js"
+import { resolveLocale, setActiveLanguagePref, t, tr } from "../src/tui/i18n.js"
 import { UI_TABS, resolveSidebarWidth } from "../src/tui/ui.js"
-import { filterSelectOptions, matchesSearch } from "../src/tui/util.js"
+import { filterSelectOptions, matchesSearch, pathToFileUri } from "../src/tui/util.js"
+
+async function withTempConfig(fn: (dir: string) => Promise<void>): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "extender-test-"))
+  const previous = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = dir
+  try {
+    await fn(dir)
+  } finally {
+    if (previous === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = previous
+    await rm(dir, { recursive: true, force: true })
+  }
+}
 
 describe("sidebar width & UI tabs", () => {
   test("resolveSidebarWidth adapts automatically to terminal columns", () => {
@@ -69,6 +100,8 @@ describe("built-in prompts & compaction (English)", () => {
     expect(saved).toBeGreaterThan(2000)
     expect(messages[0].content.length).toBeLessThan(2200)
     expect(messages[1].content).toBe("keep recent")
+    expect(messages[0].content).toContain("pruned")
+    expect(messages[0].content).not.toMatch(/podad|Compactar/)
   })
 })
 
@@ -92,5 +125,195 @@ describe("JSONC & search helpers", () => {
     ]
     const filtered = filterSelectOptions("sql", opts, new Set(["__ai__"]))
     expect(filtered.map((o) => o.value)).toEqual(["__ai__", "p-sql"])
+  })
+})
+
+describe("shared helpers (attachments, skills, paths)", () => {
+  test("enforces the 20 MB per-file attachment limit", () => {
+    expect(isAttachSizeAllowed(0)).toBe(true)
+    expect(isAttachSizeAllowed(MAX_ATTACH_BYTES)).toBe(true)
+    expect(isAttachSizeAllowed(MAX_ATTACH_BYTES + 1)).toBe(false)
+    expect(isAttachSizeAllowed(-1)).toBe(false)
+    expect(isAttachSizeAllowed(Number.NaN)).toBe(false)
+  })
+
+  test("auto attachment prompt is always English", () => {
+    expect(buildAttachmentPromptText([])).toBe("")
+    expect(buildAttachmentPromptText(["report.pdf"])).toBe("Attached file: report.pdf")
+    expect(buildAttachmentPromptText(["a.png", "b.txt"])).toBe("Attached 2 files: a.png, b.txt")
+    expect(buildAttachmentPromptText(["a.png"])).not.toContain("Adjunto")
+  })
+
+  test("applySkillFrontmatterName rewrites existing name and escapes new frontmatter", () => {
+    const raw = `---\nname: old-skill\ndescription: "Old desc"\nmode: all\n---\n\n# Body\nKeep me.`
+    const renamed = applySkillFrontmatterName(raw, "My New Skill")
+    expect(renamed).toContain('name: "my-new-skill"')
+    expect(renamed).toContain('description: "Old desc"')
+    expect(renamed).toContain("mode: all")
+    expect(renamed).toContain("Keep me.")
+
+    const noFm = applySkillFrontmatterName("# Bare skill\nDo things.", "Bare Skill", 'Say "hi": now')
+    expect(noFm).toMatch(/^---\nname: "bare-skill"\ndescription: "Say \\"hi\\": now"\n---\n/)
+    expect(noFm).toContain("# Bare skill")
+  })
+
+  test("slugify normalizes accents and separators", () => {
+    expect(slugify("  Árbol de Decisión!! ")).toBe("arbol-de-decision")
+    expect(slugify("already-good_id")).toBe("already-good-id")
+  })
+
+  test("splitAbsolutePath handles POSIX and Windows paths", () => {
+    expect(splitAbsolutePath("/home/user/skills/demo/SKILL.md")).toEqual({
+      root: "/home/user/skills/demo",
+      name: "SKILL.md",
+    })
+    expect(splitAbsolutePath("/SKILL.md")).toEqual({ root: "/", name: "SKILL.md" })
+    expect(splitAbsolutePath("C:\\Users\\me\\agents\\my_agent.md")).toEqual({
+      root: "C:\\Users\\me\\agents",
+      name: "my_agent.md",
+    })
+    expect(splitAbsolutePath("C:/Users/me/agents/a.md")).toEqual({ root: "C:/Users/me/agents", name: "a.md" })
+    expect(splitAbsolutePath("C:\\SKILL.md")).toEqual({ root: "C:/", name: "SKILL.md" })
+  })
+
+  test("pathToFileUri encodes spaces and keeps Windows drive colons intact", () => {
+    expect(pathToFileUri("/home/a b/c.pdf")).toBe("file:///home/a%20b/c.pdf")
+    expect(pathToFileUri("C:\\Users\\A B\\file.txt")).toBe("file:///C:/Users/A%20B/file.txt")
+    expect(pathToFileUri("C:/Users/me/file.txt")).toBe("file:///C:/Users/me/file.txt")
+  })
+})
+
+describe("agent markdown ID preservation & safety", () => {
+  test("save/locate/remove keep underscores and uppercase in existing IDs", async () => {
+    const root = await mkdtemp(join(tmpdir(), "extender-agents-"))
+    try {
+      const saved = await saveAgent({
+        root,
+        scope: "project",
+        id: "My_Agent",
+        content: "---\ndescription: Test\nmode: all\n---\nBody",
+      })
+      const expected = join(root, ".opencode", "agents", "My_Agent.md")
+      expect(saved.path).toBe(expected)
+      expect(saved.id).toBe("My_Agent")
+      expect((await pathExists(expected))).toBe(true)
+
+      const located = await locateAgent({ root, id: "My_Agent" })
+      expect(located.exists).toBe(true)
+      expect(located.path).toBe(expected)
+      expect(located.content).toContain("Body")
+
+      const removed = await removeAgent({ root, id: "My_Agent" })
+      expect(removed.ok).toBe(true)
+      expect(await pathExists(expected)).toBe(false)
+      expect((await locateAgent({ root, id: "My_Agent" })).exists).toBe(false)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("locate/remove also find legacy slugged agent files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "extender-agents-legacy-"))
+    try {
+      const agentsDir = join(root, ".opencode", "agents")
+      await mkdir(agentsDir, { recursive: true })
+      const legacy = join(agentsDir, "my-agent.md")
+      await writeFile(legacy, "---\ndescription: Legacy\nmode: all\n---\nBody", "utf8")
+      const located = await locateAgent({ root, id: "My_Agent" })
+      expect(located.exists).toBe(true)
+      expect(located.path).toBe(legacy)
+      const removed = await removeAgent({ root, id: "My_Agent" })
+      expect(removed.ok).toBe(true)
+      expect(await pathExists(legacy)).toBe(false)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("unsafe path traversal IDs are slugged inside the agents directory", async () => {
+    const root = await mkdtemp(join(tmpdir(), "extender-agents-safe-"))
+    try {
+      const saved = await saveAgent({
+        root,
+        scope: "project",
+        id: "../../evil/My Agent",
+        content: "---\ndescription: Safe\nmode: all\n---\nBody",
+      })
+      const base = join(root, ".opencode", "agents")
+      expect(saved.path.startsWith(base + sep)).toBe(true)
+      expect(saved.path).toBe(join(base, "evil", "my-agent.md"))
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("skill file operations (global config)", () => {
+  test("createSkill escapes YAML frontmatter and rejects duplicates", async () => {
+    await withTempConfig(async (configHome) => {
+      const created = await createSkill({
+        root: "",
+        scope: "global",
+        name: "My Skill",
+        description: 'Say "hi": now\nnext line',
+      })
+      expect(created.path).toBe(join(configHome, "opencode", "skills", "my-skill", "SKILL.md"))
+      const content = await readFile(created.path, "utf8")
+      expect(content).toContain('name: "my-skill"')
+      expect(content).toContain('description: "Say \\"hi\\": now next line"')
+      const fmLines = content.split("---\n")[1].trim().split("\n")
+      expect(fmLines).toHaveLength(2)
+      await expect(
+        createSkill({ root: "", scope: "global", name: "My Skill", description: "dup" }),
+      ).rejects.toThrow(/already exists/)
+    })
+  })
+
+  test("saveSkillOverride honors mustNotExist and removeSkillFile only deletes SKILL.md skills", async () => {
+    await withTempConfig(async (configHome) => {
+      const saved = await saveSkillOverride({
+        root: "",
+        scope: "global",
+        name: "Demo",
+        content: '---\nname: "demo"\n---\nHi',
+      })
+      await expect(
+        saveSkillOverride({ root: "", scope: "global", name: "Demo", content: "x", mustNotExist: true }),
+      ).rejects.toThrow(/already exists/)
+      await expect(
+        saveSkillOverride({ root: "", scope: "global", name: "Demo", content: '---\nname: "demo"\n---\nBye' }),
+      ).resolves.toEqual({ path: saved.path })
+
+      const otherDir = join(configHome, "opencode", "skills", "other")
+      await mkdir(otherDir, { recursive: true })
+      await writeFile(join(otherDir, "notes.md"), "keep", "utf8")
+      await expect(removeSkillFile({ root: "", path: join(otherDir, "notes.md") })).rejects.toThrow(
+        /Only SKILL.md/,
+      )
+
+      const outside = join(configHome, "elsewhere", "SKILL.md")
+      await mkdir(join(configHome, "elsewhere"), { recursive: true })
+      await writeFile(outside, "keep", "utf8")
+      await expect(removeSkillFile({ root: "", path: outside })).rejects.toThrow(/Only skills inside/)
+
+      await expect(removeSkillFile({ root: "", path: saved.path })).resolves.toEqual({ ok: true })
+      expect(await pathExists(join(configHome, "opencode", "skills", "demo"))).toBe(false)
+      expect(await pathExists(join(otherDir, "notes.md"))).toBe(true)
+    })
+  })
+})
+
+describe("i18n active language setters", () => {
+  test("t() follows the active UI language and resets to auto", () => {
+    const prev = resolveLocale("auto")
+    try {
+      setActiveLanguagePref("es")
+      expect(t("Settings", "Ajustes")).toBe("Ajustes")
+      setActiveLanguagePref("en")
+      expect(t("Settings", "Ajustes")).toBe("Settings")
+    } finally {
+      setActiveLanguagePref("auto")
+    }
+    expect(resolveLocale("auto")).toBe(prev)
   })
 })

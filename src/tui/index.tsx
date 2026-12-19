@@ -6,7 +6,7 @@ import { openCompactionMenu } from "./compaction.js"
 import { ContextBar } from "./context-bar.js"
 import { openFilePicker } from "./file-picker.js"
 import { openOnlineMcpSearch, openOnlineSkillSearch } from "./hub-dialog.js"
-import { tr } from "./i18n.js"
+import { setActiveLanguagePref, tr } from "./i18n.js"
 import { openPlanPopup } from "./plan.js"
 import { PromptAttachButton } from "./prompt-attach.js"
 import { openPromptsDialog } from "./prompts.js"
@@ -37,6 +37,7 @@ export default Plugin.define({
       }).catch(() => undefined)
     }
 
+    setActiveLanguagePref(ui.language)
     const L = (en: string, es: string) => tr(ui.language, en, es)
 
     let focusSidebarFn: () => void = () => undefined

@@ -3,6 +3,9 @@ import { access, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "n
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { BrowseEntry, BrowseResult, FsEntry } from "../rpc.js"
+import { slugify } from "../shared.js"
+
+export { slugify } from "../shared.js"
 
 export function jsonSafe<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
@@ -36,7 +39,7 @@ export function resolveInside(root: string, rel: string): { root: string; target
   const base = resolve(expandHome(root || "."))
   const target = resolve(base, (rel || "").replace(/^[/\\]+/, ""))
   if (target !== base && !target.startsWith(base + sep)) {
-    throw new Error("Ruta fuera del proyecto")
+    throw new Error("Path outside project root")
   }
   return { root: base, target }
 }
@@ -116,7 +119,7 @@ export async function browseDir(directory: string, showHidden = false): Promise<
 export async function readTextFile(root: string, rel: string): Promise<{ content: string; binary?: boolean; size: number }> {
   const { target } = resolveInside(root, rel)
   const info = await stat(target)
-  if (!info.isFile()) throw new Error("No es un archivo")
+  if (!info.isFile()) throw new Error("Not a file")
   const size = info.size
   if (size > 1_500_000) return { content: "", binary: true, size }
   const buffer = await readFile(target)
@@ -140,7 +143,7 @@ export async function makeDir(root: string, rel: string): Promise<{ path: string
 export async function renamePath(root: string, from: string, to: string): Promise<{ path: string }> {
   const source = resolveInside(root, from)
   const destination = resolveInside(root, to)
-  if (source.target === source.root) throw new Error("No se puede renombrar la raíz del proyecto")
+  if (source.target === source.root) throw new Error("Cannot rename the project root")
   await mkdir(dirname(destination.target), { recursive: true })
   await rename(source.target, destination.target)
   return { path: to }
@@ -148,21 +151,21 @@ export async function renamePath(root: string, from: string, to: string): Promis
 
 export async function removePath(root: string, rel: string): Promise<{ ok: boolean }> {
   const { root: base, target } = resolveInside(root, rel)
-  if (target === base) throw new Error("No se puede borrar la raíz del proyecto")
+  if (target === base) throw new Error("Cannot delete the project root")
   await rm(target, { recursive: true, force: false })
   return { ok: true }
 }
 
 export async function createProjectDir(directory: string): Promise<{ directory: string }> {
   const target = resolve(expandHome(directory))
-  if (!isAbsolute(target)) throw new Error("La ruta debe ser absoluta")
+  if (!isAbsolute(target)) throw new Error("Path must be absolute")
   await mkdir(target, { recursive: true })
   return { directory: target }
 }
 
 function safeSessionID(sessionID: string): string {
   const cleaned = sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")
-  if (!cleaned) throw new Error("Sesión inválida")
+  if (!cleaned) throw new Error("Invalid session")
   return cleaned
 }
 
@@ -205,16 +208,6 @@ export async function savePlan(root: string, sessionID: string, content: string)
   return { path: target }
 }
 
-export function slugify(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64)
-}
-
 export async function createSkill(input: {
   root: string
   scope: "global" | "project"
@@ -222,7 +215,7 @@ export async function createSkill(input: {
   description?: string
 }): Promise<{ path: string }> {
   const slug = slugify(input.name)
-  if (!slug) throw new Error("Nombre de skill inválido")
+  if (!slug) throw new Error("Invalid skill name")
   const title = input.name.trim() || slug
   const description = (input.description ?? "").trim() || `Skill ${title}`
   const base =
@@ -231,9 +224,19 @@ export async function createSkill(input: {
       : join(configDir(), "skills")
   const dir = join(base, slug)
   const target = join(dir, "SKILL.md")
-  if (await pathExists(target)) throw new Error(`La skill "${slug}" ya existe`)
+  if (await pathExists(target)) throw new Error(`Skill "${slug}" already exists`)
   await mkdir(dir, { recursive: true })
-  const body = `---\nname: ${slug}\ndescription: ${description.replace(/\r?\n/g, " ")}\n---\n\n# ${title}\n\n${description}\n`
+  const body = [
+    "---",
+    `name: ${JSON.stringify(slug)}`,
+    `description: ${JSON.stringify(description.replace(/\r?\n/g, " "))}`,
+    "---",
+    "",
+    `# ${title}`,
+    "",
+    description,
+    "",
+  ].join("\n")
   await writeFile(target, body, "utf8")
   return { path: target }
 }
@@ -244,15 +247,19 @@ export async function saveSkillOverride(input: {
   scope: "global" | "project"
   name: string
   content: string
+  mustNotExist?: boolean
 }): Promise<{ path: string }> {
   const slug = slugify(input.name)
-  if (!slug) throw new Error("Nombre de skill inválido")
+  if (!slug) throw new Error("Invalid skill name")
   const base =
     input.scope === "project" && input.root
       ? join(resolve(expandHome(input.root)), ".opencode", "skills")
       : join(configDir(), "skills")
   const dir = join(base, slug)
   const target = join(dir, "SKILL.md")
+  if (input.mustNotExist && (await pathExists(target))) {
+    throw new Error(`Skill "${slug}" already exists`)
+  }
   await mkdir(dir, { recursive: true })
   await writeFile(target, input.content, "utf8")
   return { path: target }
@@ -261,6 +268,10 @@ export async function saveSkillOverride(input: {
 /** Elimina de forma segura una skill local (solo dentro de carpetas skills de OpenCode). */
 export async function removeSkillFile(input: { root: string; path: string }): Promise<{ ok: boolean }> {
   const target = resolve(expandHome(input.path))
+  const fileName = target.split(sep).pop() ?? ""
+  if (fileName.toLowerCase() !== "skill.md") {
+    throw new Error("Only SKILL.md files inside OpenCode skills folders can be removed")
+  }
   const allowedBases = [
     resolve(join(configDir(), "skills")),
     resolve(join(homedir(), ".opencode", "skills")),
@@ -269,7 +280,7 @@ export async function removeSkillFile(input: { root: string; path: string }): Pr
   const skillDir = dirname(target)
   const inside = allowedBases.some((base) => skillDir !== base && skillDir.startsWith(base + sep))
   if (!inside) {
-    throw new Error("Solo se pueden eliminar skills dentro de carpetas skills de OpenCode")
+    throw new Error("Only skills inside OpenCode skills folders can be removed")
   }
   await rm(skillDir, { recursive: true, force: false })
   return { ok: true }
