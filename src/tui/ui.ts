@@ -1,6 +1,6 @@
 import { tr, type UiLanguagePref } from "./i18n.js"
 
-export type TabID = "sessions" | "mcp" | "skills" | "files" | "git" | "runtime"
+export type TabID = "sessions" | "agents" | "mcp" | "skills" | "files" | "git" | "runtime"
 
 export type SidebarWidthPref = "auto" | number
 export type AttachButtonMode = "inside" | "footer" | "hidden"
@@ -83,6 +83,14 @@ export const UI_TABS: TabMeta[] = [
     placeholderEs: "Buscar sesiones o proyectos…",
   },
   {
+    id: "agents",
+    short: "Agent",
+    labelEn: "Agents",
+    labelEs: "Agentes",
+    placeholderEn: "Search agents (Enter = web)…",
+    placeholderEs: "Buscar agentes (Intro = internet)…",
+  },
+  {
     id: "mcp",
     short: "MCP",
     labelEn: "MCP",
@@ -92,7 +100,7 @@ export const UI_TABS: TabMeta[] = [
   },
   {
     id: "skills",
-    short: "Skills",
+    short: "Skill",
     labelEn: "Skills",
     labelEs: "Skills",
     placeholderEn: "Search skills (Enter = web)…",

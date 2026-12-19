@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin"
-import { ExtenderRpc, type CompactionConfig, type CompactionStrategy, type HubItem } from "../rpc.js"
+import { ExtenderRpc, type CompactionConfig, type CompactionStrategy, type HubItem, type OnlineAgentItem } from "../rpc.js"
+import { installOnlineAgent, locateAgent, removeAgent, saveAgent, searchOnlineAgents } from "./agents.js"
 import {
   COMPACTION_STORAGE_KEY,
   compactionPromptFor,
@@ -17,8 +18,10 @@ import {
   makeDir,
   readTextFile,
   removePath,
+  removeSkillFile,
   renamePath,
   savePlan,
+  saveSkillOverride,
   writeTextFile,
 } from "./fs.js"
 import { gitCommit, gitDiff, gitStatus, gitWorktree } from "./git.js"
@@ -59,6 +62,40 @@ export default Plugin.define({
           scope: input.scope === "project" ? "project" : "global",
           name: String(input.name ?? ""),
           description: typeof input.description === "string" ? input.description : "",
+        }),
+      saveSkillOverride: async (input: { root?: string; scope: "global" | "project"; name: string; content: string }) =>
+        saveSkillOverride({
+          root: String(input.root ?? ""),
+          scope: input.scope === "project" ? "project" : "global",
+          name: String(input.name ?? ""),
+          content: String(input.content ?? ""),
+        }),
+      removeSkill: async (input: { root?: string; path: string }) =>
+        removeSkillFile({ root: String(input.root ?? ""), path: String(input.path ?? "") }),
+
+      // --- Agentes V2 ---
+      agentLocate: async (input: { root?: string; id: string }) =>
+        locateAgent({ root: String(input.root ?? ""), id: String(input.id ?? "") }),
+      agentSave: async (input: { root?: string; scope: "global" | "project"; id: string; content: string }) =>
+        saveAgent({
+          root: String(input.root ?? ""),
+          scope: input.scope === "project" ? "project" : "global",
+          id: String(input.id ?? ""),
+          content: String(input.content ?? ""),
+        }),
+      agentRemove: async (input: { root?: string; id: string; scope?: "global" | "project" }) =>
+        removeAgent({
+          root: String(input.root ?? ""),
+          id: String(input.id ?? ""),
+          scope: input.scope === "project" || input.scope === "global" ? input.scope : undefined,
+        }),
+      agentSearchOnline: async (input: { query: string; limit?: number }) =>
+        searchOnlineAgents(String(input.query ?? ""), Number(input.limit ?? 30)),
+      agentInstallOnline: async (input: { item: OnlineAgentItem; scope: "global" | "project"; root?: string }) =>
+        installOnlineAgent({
+          item: input.item,
+          scope: input.scope === "project" ? "project" : "global",
+          root: String(input.root ?? ""),
         }),
 
       // --- Hub online multi-fuente (Skills y MCP) ---

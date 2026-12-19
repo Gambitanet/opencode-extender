@@ -1,9 +1,9 @@
 import type { Plugin } from "@opencode/plugin/tui"
-import { BoxRenderable, MouseButton, TextRenderable, type Renderable } from "@opentui/core"
+import type { Renderable } from "@opentui/core"
 import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { Store } from "solid-js/store"
 import type { CompactionConfig, ExtenderClient } from "../rpc.js"
-import { createNewSession, openModelPicker, openNativeSettings } from "./actions.js"
+import { createNewSession, hasKeymapCommand, openModelPicker, openNativeSettings } from "./actions.js"
 import { openCompactionMenu } from "./compaction.js"
 import { ActionButton } from "./components.js"
 import { openFilePicker } from "./file-picker.js"
@@ -12,9 +12,8 @@ import { openPlanPopup } from "./plan.js"
 import { openPromptsDialog } from "./prompts.js"
 import { openExtenderSettings } from "./settings.js"
 import { palette, type UiState } from "./ui.js"
-import { deferAction, errorMessage, formatCost, formatTokens, sessionRoot } from "./util.js"
+import { errorMessage, formatCost, formatTokens, sessionRoot } from "./util.js"
 
-const WORKING_BANNER_ID = "extender-top-working-banner"
 const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 
 function formatElapsed(ms: number): string {
@@ -23,6 +22,15 @@ function formatElapsed(ms: number): string {
   const min = Math.floor(sec / 60)
   const rem = sec % 60
   return `${min}m ${String(rem).padStart(2, "0")}s`
+}
+
+function isDescendant(ancestor: any, node: any): boolean {
+  let cur = node
+  for (let i = 0; i < 12 && cur; i++) {
+    if (cur === ancestor) return true
+    cur = cur.parent
+  }
+  return false
 }
 
 function hasScrollboxChild(node: any): boolean {
@@ -38,34 +46,24 @@ function hasScrollboxChild(node: any): boolean {
   return false
 }
 
-function isDescendant(ancestor: any, node: any): boolean {
-  let cur = node
-  for (let i = 0; i < 12 && cur; i++) {
-    if (cur === ancestor) return true
-    cur = cur.parent
-  }
-  return false
-}
-
-function findChatParts(anchor: any): { column: any; nativeStatusRow?: any } | undefined {
+function findNativeStatusRow(anchor: any): any {
   let cur = anchor
   for (let i = 0; i < 7 && cur; i++) {
     cur = cur.parent
     if (!cur || typeof cur.getChildren !== "function") continue
     const kids = cur.getChildren()
     if (kids.length >= 2 && hasScrollboxChild(kids[0])) {
-      const nativeStatusRow = kids.find(
-        (child: any) => child !== kids[0] && child?.id !== WORKING_BANNER_ID && !isDescendant(child, anchor),
-      )
-      return { column: cur, nativeStatusRow }
+      return kids.find((child: any) => child !== kids[0] && !isDescendant(child, anchor))
     }
   }
   return undefined
 }
 
 /**
- * Barra compacta de controles rápidos encima del chat + indicador animado "Trabajando…"
- * montado en la PARTE SUPERIOR del área de chat (encima de los mensajes).
+ * Barra HUD de Jes Extender encima del cuadro de texto del chat:
+ * - Fila 1: medidor de contexto, gasto ($), hit-rate caché (⚡%), alerta >150k y estado AUTO.
+ * - Fila 2: botones rápidos (Archivo, Agente, Modelo, Variant, Compact+, Plan, Prompts, ⚙, ⋯).
+ * - Fila 3 (entre botones y cuadro de texto): indicador animado "Trabajando…" + [■ Detener] a la izq. y "ctrl+p commands" a la der.
  */
 export function ContextBar(props: {
   context: Plugin.Context
@@ -79,19 +77,16 @@ export function ContextBar(props: {
   const L = (en: string, es: string) => tr(props.prefs.language, en, es)
 
   let anchorEl: any
-  let chatColumn: any
   let nativeStatusRow: any
-  let bannerBox: BoxRenderable | undefined
-  let statusText: TextRenderable | undefined
-  let stopBtnText: TextRenderable | undefined
-  let tickTimer: ReturnType<typeof setInterval> | undefined
-  let frame = 0
-  let startedAt = 0
+
+  const [compCfg, setCompCfg] = createSignal<CompactionConfig>()
+  const [eventRunning, setEventRunning] = createSignal(false)
+  const [frame, setFrame] = createSignal(0)
+  const [startedAt, setStartedAt] = createSignal(0)
+  const [nowTick, setNowTick] = createSignal(Date.now())
 
   const root = createMemo(() => sessionRoot(ctx, props.sessionID))
   const location = createMemo(() => ({ directory: root() }))
-  const [compCfg, setCompCfg] = createSignal<CompactionConfig>()
-  const [eventRunning, setEventRunning] = createSignal(false)
   const isRunning = createMemo(() => ctx.data.session.status(props.sessionID) === "running" || eventRunning())
 
   const loadCompactionCfg = () => {
@@ -176,201 +171,41 @@ export function ContextBar(props: {
 
   const highCostWarning = () => props.prefs.showTokenWarning !== false && metrics().used >= 150_000
 
-  const interrupt = async () => {
+  // Ocultar la fila intermedia nativa ("Press ctrl+b to move running work...") mientras corre
+  const syncNativeRow = () => {
+    if (!anchorEl) return
+    if (!nativeStatusRow) nativeStatusRow = findNativeStatusRow(anchorEl)
+    if (!nativeStatusRow) return
+    const hide = isRunning() && props.prefs.showWorkingBanner !== false
     try {
-      await ctx.client.session.interrupt({ sessionID: props.sessionID })
-    } catch (error) {
-      ctx.ui.toast.show({ title: L("Interrupt", "Interrumpir"), message: errorMessage(error), variant: "error" })
+      nativeStatusRow.visible = !hide
+      nativeStatusRow.requestRender?.()
+    } catch {
+      // ignorar
     }
   }
 
-  const updateBannerText = () => {
-    if (!statusText || !stopBtnText) return
-    const spin = SPINNER_FRAMES[frame % SPINNER_FRAMES.length]
-    const elapsed = formatElapsed(Date.now() - startedAt)
-    const agent = currentAgentLabel()
-    const model = currentModelShort()
-    statusText.content = `${spin} ${L("Working…", "Trabajando…")} ${elapsed} · ${agent} · ${model}`
-    stopBtnText.content = L("Ctrl+B bg · [■ Stop]", "Ctrl+B fondo · [■ Detener]")
-  }
-
-  const stopTicker = () => {
-    if (tickTimer) {
-      clearInterval(tickTimer)
-      tickTimer = undefined
-    }
-  }
-
-  const detachBanner = () => {
-    stopTicker()
-    if (nativeStatusRow) {
-      try {
-        nativeStatusRow.visible = true
-      } catch {
-        // ignorar
-      }
-    }
-    if (chatColumn && bannerBox) {
-      try {
-        chatColumn.remove(bannerBox)
-      } catch {
-        // el contenedor pudo destruirse antes
-      }
-    }
-    chatColumn = undefined
-    nativeStatusRow = undefined
-    bannerBox = undefined
-    statusText = undefined
-    stopBtnText = undefined
-  }
-
-  const ensureBannerMounted = () => {
-    if (bannerBox || !anchorEl) return
-    const parts = findChatParts(anchorEl)
-    const column = parts?.column
-    if (!column || typeof column.add !== "function") return
-    nativeStatusRow = parts?.nativeStatusRow
-
-    // Limpiar posible remanente tras hot-reload
-    const existing = (typeof column.getChildren === "function" ? column.getChildren() : []).find(
-      (child: any) => child?.id === WORKING_BANNER_ID,
-    )
-    if (existing) {
-      try {
-        column.remove(existing)
-      } catch {
-        // ignorar
-      }
-    }
-
-    const box = new BoxRenderable(ctx.renderer, {
-      id: WORKING_BANNER_ID,
-      flexDirection: "row",
-      justifyContent: "space-between",
-      alignItems: "center",
-      width: "100%",
-      height: 0,
-      visible: false,
-      flexShrink: 0,
-      paddingLeft: 2,
-      paddingRight: 2,
-      backgroundColor: c.bgHigh ?? c.bgRaised ?? "#282828",
-    })
-
-    const leftText = new TextRenderable(ctx.renderer, {
-      id: `${WORKING_BANNER_ID}-text`,
-      content: "",
-      fg: c.accent,
-      wrapMode: "none",
-      truncate: true,
-      flexGrow: 1,
-      minWidth: 0,
-    })
-
-    let stopArmed = false
-    const rightBtn = new BoxRenderable(ctx.renderer, {
-      id: `${WORKING_BANNER_ID}-stop`,
-      flexShrink: 0,
-      height: 1,
-      paddingLeft: 1,
-      onMouseDown(event) {
-        if (event.button !== MouseButton.LEFT) return
-        event.preventDefault()
-        event.stopPropagation()
-        stopArmed = true
-      },
-      onMouseUp(event) {
-        if (event.button !== MouseButton.LEFT) return
-        event.preventDefault()
-        event.stopPropagation()
-        if (!stopArmed) return
-        stopArmed = false
-        deferAction(() => void interrupt())
-      },
-      onMouseOut() {
-        stopArmed = false
-      },
-    })
-
-    const rightText = new TextRenderable(ctx.renderer, {
-      id: `${WORKING_BANNER_ID}-stop-text`,
-      content: L("[■ Stop]", "[■ Detener]"),
-      fg: c.error,
-      wrapMode: "none",
-    })
-    rightBtn.add(rightText)
-    box.add(leftText)
-    box.add(rightBtn)
-
-    // Índice 0: parte superior del chat, encima de la lista de mensajes
-    column.add(box, 0)
-    chatColumn = column
-    bannerBox = box
-    statusText = leftText
-    stopBtnText = rightText
-  }
-
-  const syncWorkingBanner = () => {
-    const enabled = props.prefs.showWorkingBanner !== false
-    const show = isRunning() && enabled
-    if (nativeStatusRow) {
-      try {
-        nativeStatusRow.visible = !show
-      } catch {
-        // ignorar
-      }
-    }
-    if (show) {
-      ensureBannerMounted()
-      if (!bannerBox) return
-      if (nativeStatusRow) {
-        try {
-          nativeStatusRow.visible = false
-        } catch {
-          // ignorar
-        }
-      }
-      if (!startedAt) startedAt = Date.now()
-      bannerBox.height = 1
-      bannerBox.visible = true
-      updateBannerText()
-      try {
-        bannerBox.requestRender()
-        chatColumn?.requestRender?.()
-      } catch {
-        // ignorar
-      }
-      if (!tickTimer) {
-        tickTimer = setInterval(() => {
-          frame = (frame + 1) % SPINNER_FRAMES.length
-          updateBannerText()
-          try {
-            statusText?.requestRender()
-          } catch {
-            // ignorar
-          }
-        }, 100)
-      }
+  // Spinner animado + cronómetro mientras está trabajando
+  createEffect(() => {
+    const active = isRunning() && props.prefs.showWorkingBanner !== false
+    syncNativeRow()
+    if (!active) {
+      setStartedAt(0)
       return
     }
-    stopTicker()
-    startedAt = 0
-    if (bannerBox) {
-      bannerBox.height = 0
-      bannerBox.visible = false
-      try {
-        bannerBox.requestRender()
-        chatColumn?.requestRender?.()
-      } catch {
-        // ignorar
-      }
-    }
-  }
+    if (!startedAt()) setStartedAt(Date.now())
+    const timer = setInterval(() => {
+      setFrame((f) => (f + 1) % SPINNER_FRAMES.length)
+      setNowTick(Date.now())
+    }, 100)
+    onCleanup(() => clearInterval(timer))
+  })
 
   onMount(() => {
     void ctx.data.location.model.sync(location()).catch(() => undefined)
     void ctx.data.location.agent.sync(location()).catch(() => undefined)
     loadCompactionCfg()
+
     const stopStart = ctx.data.on("session.execution.started", (ev: any) => {
       if (String(ev?.data?.sessionID ?? "") === props.sessionID) setEventRunning(true)
     })
@@ -393,14 +228,7 @@ export function ContextBar(props: {
       if (String(ev?.data?.sessionID ?? "") === props.sessionID) setEventRunning(false)
     })
 
-    const t1 = setTimeout(() => {
-      ensureBannerMounted()
-      syncWorkingBanner()
-    }, 40)
-    const t2 = setTimeout(() => {
-      ensureBannerMounted()
-      syncWorkingBanner()
-    }, 220)
+    const t1 = setTimeout(syncNativeRow, 80)
     onCleanup(() => {
       stopStart()
       stopStatus()
@@ -409,8 +237,13 @@ export function ContextBar(props: {
       stopInt()
       stopFail()
       clearTimeout(t1)
-      clearTimeout(t2)
-      detachBanner()
+      if (nativeStatusRow) {
+        try {
+          nativeStatusRow.visible = true
+        } catch {
+          // ignorar
+        }
+      }
     })
   })
 
@@ -419,14 +252,6 @@ export function ContextBar(props: {
     void ctx.data.session.status(id)
     void ctx.data.session.message.sync(id).catch(() => undefined)
     setEventRunning(ctx.data.session.status(id) === "running")
-  })
-
-  createEffect(() => {
-    void props.sessionID
-    void isRunning()
-    void props.prefs.showWorkingBanner
-    void props.prefs.language
-    syncWorkingBanner()
   })
 
   const openAttach = () => {
@@ -496,6 +321,18 @@ export function ContextBar(props: {
   const openPrompts = () => void openPromptsDialog(ctx, props.rpc, props.sessionID, props.prefs.language)
   const newSession = () => createNewSession(ctx, root(), props.prefs.language)
 
+  const openCommandsPalette = () => {
+    if (hasKeymapCommand(ctx, "command.list")) {
+      ctx.keymap.dispatch("command.list")
+      return
+    }
+    if (hasKeymapCommand(ctx, "palette.open")) {
+      ctx.keymap.dispatch("palette.open")
+      return
+    }
+    ctx.ui.toast.show({ message: "Ctrl+P", variant: "info" })
+  }
+
   const rename = async () => {
     const session = ctx.data.session.get(props.sessionID) as any
     const title = await ctx.ui.dialog.prompt({ title: L("Rename session", "Renombrar sesión"), value: session?.title ?? "" })
@@ -508,11 +345,19 @@ export function ContextBar(props: {
     }
   }
 
+  const interrupt = async () => {
+    try {
+      await ctx.client.session.interrupt({ sessionID: props.sessionID })
+    } catch (error) {
+      ctx.ui.toast.show({ title: L("Interrupt", "Interrumpir"), message: errorMessage(error), variant: "error" })
+    }
+  }
+
   const more = async () => {
     const picked = await ctx.ui.dialog.select<string>({
       title: L("Session actions", "Acciones de sesión"),
       options: [
-        { title: L("⚙ Extender Settings (width, language, [+], banner)", "⚙ Configuración de Extender (ancho, idioma, [+], banner)"), value: "extSettings" },
+        { title: L("⚙ Jes Extender Settings (width, language, [+], HUD)", "⚙ Configuración de Jes Extender (ancho, idioma, [+], HUD)"), value: "extSettings" },
         { title: L("[+] Attach file to chat…", "[+] Adjuntar archivo al chat…"), value: "attach" },
         { title: L("⚡ Quick Prompts (18 English + AI + Online)", "⚡ Biblioteca de Prompts (18 inglés + IA + Online)"), value: "prompts" },
         { title: L("🗜 Compact+ (strategies & Auto mode)", "🗜 Compactar+ (estrategias y modo Auto)"), value: "compact" },
@@ -538,10 +383,17 @@ export function ContextBar(props: {
     if (picked === "settings") openSettings()
   }
 
+  const workingLabel = () => {
+    const spin = SPINNER_FRAMES[frame() % SPINNER_FRAMES.length]
+    const elapsed = formatElapsed(nowTick() - (startedAt() || nowTick()))
+    return `${spin} ${L("Working…", "Trabajando…")} ${elapsed}`
+  }
+
   return (
     <box ref={(el: Renderable) => (anchorEl = el)} flexDirection="column" width="100%" flexShrink={0}>
       <Show when={props.prefs.showContextBar !== false}>
-        <box flexDirection="column" width="100%" paddingLeft={1} paddingRight={1} paddingBottom={1} gap={0} flexShrink={0}>
+        <box flexDirection="column" width="100%" paddingLeft={1} paddingRight={1} gap={0} flexShrink={0}>
+          {/* Fila 1: Medidor de contexto, gasto ($), caché (%) y modo AUTO */}
           <box flexDirection="row" justifyContent="space-between" alignItems="center" height={1} gap={1}>
             <box flexDirection="row" gap={1} flexShrink={1} minWidth={0}>
               <text fg={ctxColor()} wrapMode="none" truncate>
@@ -577,7 +429,8 @@ export function ContextBar(props: {
             </Show>
           </box>
 
-          <box flexDirection="row" flexWrap="wrap" gap={1} flexShrink={0} marginTop={0}>
+          {/* Fila 2: Botones rápidos en 1 sola fila */}
+          <box flexDirection="row" flexWrap="wrap" gap={1} flexShrink={0}>
             <ActionButton theme={ctx.theme} label={L("File", "Archivo")} variant="accent" compact onPress={openAttach} />
             <ActionButton theme={ctx.theme} label={`⚡${currentAgentLabel()}`} compact onPress={() => void switchAgent()} />
             <ActionButton theme={ctx.theme} label={`◆${currentModelShort()}`} compact onPress={() => void openModels()} />
@@ -589,6 +442,31 @@ export function ContextBar(props: {
             <ActionButton theme={ctx.theme} label="Prompts" compact onPress={openPrompts} />
             <ActionButton theme={ctx.theme} label="⚙" compact onPress={openExtSettings} />
             <ActionButton theme={ctx.theme} label="⋯" compact onPress={() => void more()} />
+          </box>
+
+          {/* Fila 3 (entre los botones y el cuadro de texto): indicador Trabajando… + [■ Detener] y ctrl+p commands en la misma línea */}
+          <box flexDirection="row" justifyContent="space-between" alignItems="center" height={1} gap={1} flexShrink={0}>
+            <box flexDirection="row" gap={1} alignItems="center" flexShrink={1} minWidth={0}>
+              <Show when={isRunning() && props.prefs.showWorkingBanner !== false}>
+                <text fg={c.accent} wrapMode="none">
+                  <b>{workingLabel()}</b>
+                </text>
+                <ActionButton
+                  theme={ctx.theme}
+                  label={L("■ Stop", "■ Detener")}
+                  variant="ghost"
+                  compact
+                  onPress={() => void interrupt()}
+                />
+              </Show>
+            </box>
+            <ActionButton
+              theme={ctx.theme}
+              label="ctrl+p commands"
+              variant="ghost"
+              compact
+              onPress={openCommandsPalette}
+            />
           </box>
         </box>
       </Show>

@@ -102,6 +102,19 @@ export interface OnlinePromptItem {
   url: string
 }
 
+export interface OnlineAgentItem {
+  id: string
+  source: "voltagent" | "wshobson" | "github"
+  title: string
+  slug: string
+  category: string
+  description: string
+  owner: string
+  repo: string
+  path: string
+  url: string
+}
+
 export interface GitFileEntry {
   path: string
   status: string
@@ -143,6 +156,39 @@ export const ExtenderRpc = {
       input: object(
         { root: text, scope: { type: "string", enum: ["global", "project"] }, name: text, description: text },
         ["scope", "name"],
+      ),
+      output: anyObj,
+    },
+    saveSkillOverride: {
+      input: object(
+        { root: text, scope: { type: "string", enum: ["global", "project"] }, name: text, content: text },
+        ["scope", "name", "content"],
+      ),
+      output: anyObj,
+    },
+    removeSkill: {
+      input: object({ root: text, path: text }, ["path"]),
+      output: anyObj,
+    },
+
+    // --- Agentes V2 (crear, editar, borrar, buscar e instalar online) ---
+    agentLocate: { input: object({ root: text, id: text }, ["id"]), output: anyObj },
+    agentSave: {
+      input: object(
+        { root: text, scope: { type: "string", enum: ["global", "project"] }, id: text, content: text },
+        ["scope", "id", "content"],
+      ),
+      output: anyObj,
+    },
+    agentRemove: {
+      input: object({ root: text, id: text, scope: { type: "string", enum: ["global", "project"] } }, ["id"]),
+      output: anyObj,
+    },
+    agentSearchOnline: { input: object({ query: text, limit: number }, ["query"]), output: anyObj },
+    agentInstallOnline: {
+      input: object(
+        { item: anyObj, scope: { type: "string", enum: ["global", "project"] }, root: text },
+        ["item", "scope"],
       ),
       output: anyObj,
     },
@@ -252,6 +298,37 @@ export interface ExtenderClient {
     name: string
     description?: string
   }): Promise<{ path: string }>
+  saveSkillOverride(input: {
+    root: string
+    scope: "global" | "project"
+    name: string
+    content: string
+  }): Promise<{ path: string }>
+  removeSkill(input: { root: string; path: string }): Promise<{ ok: boolean }>
+
+  agentLocate(input: { root: string; id: string }): Promise<{
+    exists: boolean
+    path?: string
+    scope?: "global" | "project"
+    content?: string
+  }>
+  agentSave(input: {
+    root: string
+    scope: "global" | "project"
+    id: string
+    content: string
+  }): Promise<{ path: string; id: string }>
+  agentRemove(input: {
+    root: string
+    id: string
+    scope?: "global" | "project"
+  }): Promise<{ ok: boolean; message: string }>
+  agentSearchOnline(input: { query: string; limit?: number }): Promise<{ items: OnlineAgentItem[]; warnings: string[] }>
+  agentInstallOnline(input: {
+    item: OnlineAgentItem
+    scope: "global" | "project"
+    root: string
+  }): Promise<{ ok: boolean; path?: string; id?: string; message: string }>
 
   hubSearch(input: { kind: "skill" | "mcp"; query: string; limit?: number }): Promise<HubSearchResult>
   hubInstallSkill(input: {
@@ -314,6 +391,26 @@ export function extenderClient(client: any): ExtenderClient {
         name: input.name,
         description: input.description ?? "",
       }),
+    saveSkillOverride: (input) =>
+      call("saveSkillOverride", {
+        root: input.root ?? "",
+        scope: input.scope,
+        name: input.name,
+        content: input.content,
+      }),
+    removeSkill: (input) => call("removeSkill", { root: input.root ?? "", path: input.path }),
+    agentLocate: (input) => call("agentLocate", { root: input.root ?? "", id: input.id }),
+    agentSave: (input) =>
+      call("agentSave", { root: input.root ?? "", scope: input.scope, id: input.id, content: input.content }),
+    agentRemove: (input) =>
+      call("agentRemove", {
+        root: input.root ?? "",
+        id: input.id,
+        ...(input.scope ? { scope: input.scope } : {}),
+      }),
+    agentSearchOnline: (input) => call("agentSearchOnline", { query: input.query ?? "", limit: input.limit ?? 30 }),
+    agentInstallOnline: (input) =>
+      call("agentInstallOnline", { item: input.item, scope: input.scope, root: input.root ?? "" }),
     hubSearch: (input) => call("hubSearch", { kind: input.kind, query: input.query, limit: input.limit ?? 25 }),
     hubInstallSkill: (input) => call("hubInstallSkill", { item: input.item, scope: input.scope, root: input.root ?? "" }),
     hubResolveMcp: (input) => call("hubResolveMcp", { item: input.item }),

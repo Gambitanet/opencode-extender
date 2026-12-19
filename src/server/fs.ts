@@ -237,3 +237,40 @@ export async function createSkill(input: {
   await writeFile(target, body, "utf8")
   return { path: target }
 }
+
+/** Crea o sobreescribe una skill local (útil para editar/clonar skills integradas skill://). */
+export async function saveSkillOverride(input: {
+  root: string
+  scope: "global" | "project"
+  name: string
+  content: string
+}): Promise<{ path: string }> {
+  const slug = slugify(input.name)
+  if (!slug) throw new Error("Nombre de skill inválido")
+  const base =
+    input.scope === "project" && input.root
+      ? join(resolve(expandHome(input.root)), ".opencode", "skills")
+      : join(configDir(), "skills")
+  const dir = join(base, slug)
+  const target = join(dir, "SKILL.md")
+  await mkdir(dir, { recursive: true })
+  await writeFile(target, input.content, "utf8")
+  return { path: target }
+}
+
+/** Elimina de forma segura una skill local (solo dentro de carpetas skills de OpenCode). */
+export async function removeSkillFile(input: { root: string; path: string }): Promise<{ ok: boolean }> {
+  const target = resolve(expandHome(input.path))
+  const allowedBases = [
+    resolve(join(configDir(), "skills")),
+    resolve(join(homedir(), ".opencode", "skills")),
+    ...(input.root ? [resolve(join(resolve(expandHome(input.root)), ".opencode", "skills"))] : []),
+  ]
+  const skillDir = dirname(target)
+  const inside = allowedBases.some((base) => skillDir !== base && skillDir.startsWith(base + sep))
+  if (!inside) {
+    throw new Error("Solo se pueden eliminar skills dentro de carpetas skills de OpenCode")
+  }
+  await rm(skillDir, { recursive: true, force: false })
+  return { ok: true }
+}

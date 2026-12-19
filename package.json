@@ -1,8 +1,8 @@
 {
   "schema": "https://json.schemastore.org/package.json",
-  "name": "opencode-extender",
-  "version": "1.0.0",
-  "description": "OpenCode Extender: suite completa para OpenCode TUI V2 — botón + dentro del chat para adjuntar archivos, sidebar amplia (Ses, MCP, Skills, Files, Git, Run), búsqueda e instalación online multi-fuente de Skills y MCP, biblioteca de Prompts y Compactar Plus",
+  "name": "opencode-jes-extender",
+  "version": "1.2.0",
+  "description": "OpenCode Jes Extender — Con buena polla, bien se folla / With a good dick, you fuck well (with the right tool, you nail the job). Full OpenCode TUI V2 suite: inline [+] file browser, wide keyboard-navigable sidebar (Ses, Agent, MCP, Skill, Files, Git, Run), editable Skills & V2 Agents with online Hub, English AI Prompts & Compact+.",
   "type": "module",
   "license": "MIT",
   "repository": {

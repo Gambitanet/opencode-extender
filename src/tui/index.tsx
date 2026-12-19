@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { extenderClient } from "../rpc.js"
 import { createNewSession, getTerminalColumns, openModelPicker, openNativeSettings } from "./actions.js"
+import { openOnlineAgentSearch } from "./agents.js"
 import { openCompactionMenu } from "./compaction.js"
 import { ContextBar } from "./context-bar.js"
 import { openFilePicker } from "./file-picker.js"
@@ -226,6 +227,24 @@ export default Plugin.define({
           bind: "alt+f",
           palette: true,
           run: () => focusSearchFn(),
+        },
+        {
+          id: "extender.hub-agents",
+          title: L("Jes Extender: search & install Agents online", "Jes Extender: buscar e instalar Agentes en internet"),
+          group: "Extender",
+          palette: true,
+          slash: { name: "hub-agents", arguments: true },
+          run: (input?: string) =>
+            void openOnlineAgentSearch(
+              context,
+              rpc,
+              sessionRoot(context, currentSessionID(context)),
+              input ?? "",
+              undefined,
+              Boolean(input?.trim()),
+              ui.hubLimit ?? DEFAULT_UI_STATE.hubLimit,
+              ui.language,
+            ),
         },
         {
           id: "extender.hub-skills",

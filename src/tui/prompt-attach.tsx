@@ -70,6 +70,8 @@ export function PromptAttachButton(props: {
   let footerMetricsBox: any
   let origMetricsWidth: any
   let footerLocationBox: any
+  let footerCommandsText: any
+  let origCommandsWidth: any
 
   const mode = () => props.prefs.attachButton ?? "inside"
   const showFooterMetrics = () => Boolean(props.prefs.showFooterMetrics)
@@ -77,6 +79,7 @@ export function PromptAttachButton(props: {
     const sid = props.sessionID || currentSessionID(ctx)
     return Boolean(sid && ctx.data.session.status(sid) === "running" && props.prefs.showWorkingBanner !== false)
   }
+  const hideBottomCommands = () => props.prefs.showContextBar !== false
 
   const syncFooterVisibility = () => {
     if (!anchorEl) return
@@ -89,6 +92,13 @@ export function PromptAttachButton(props: {
     if (!footerLocationBox) {
       footerLocationBox = kids.find((child: any) => child !== anchorEl && hasLocationDescendant(child))
     }
+    if (!footerCommandsText && kids.length > 0) {
+      const last = kids[kids.length - 1]
+      if (last && last !== anchorEl && last !== footerMetricsBox && last !== footerLocationBox) {
+        footerCommandsText = last
+        origCommandsWidth = last.width
+      }
+    }
     // 1. Ocultar el medidor original de OpenCode (tokens / gasto / caché) en prompt.footer
     if (footerMetricsBox) {
       const show = showFooterMetrics()
@@ -100,7 +110,18 @@ export function PromptAttachButton(props: {
         // ignorar
       }
     }
-    // 2. Mientras trabaja y nuestro banner superior está activo, ocultar el spinner original de abajo ("■■■■■⬝⬝⬝ esc interrupt")
+    // 2. Ocultar el "ctrl+p commands" original de abajo (ya está en la línea superior del cuadro de texto)
+    if (footerCommandsText) {
+      const hideCmd = hideBottomCommands()
+      try {
+        footerCommandsText.visible = !hideCmd
+        footerCommandsText.width = hideCmd ? 0 : (origCommandsWidth ?? "auto")
+        footerCommandsText.requestRender?.()
+      } catch {
+        // ignorar
+      }
+    }
+    // 3. Mientras trabaja, ocultar la animación y "esc interrupt" originales de abajo
     if (footerLocationBox) {
       const hideSpinner = hideBottomSpinner()
       try {
@@ -259,6 +280,14 @@ export function PromptAttachButton(props: {
           // ignorar
         }
       }
+      if (footerCommandsText) {
+        try {
+          footerCommandsText.visible = true
+          if (origCommandsWidth !== undefined) footerCommandsText.width = origCommandsWidth
+        } catch {
+          // ignorar
+        }
+      }
     })
   })
 
@@ -274,6 +303,7 @@ export function PromptAttachButton(props: {
   createEffect(() => {
     void showFooterMetrics()
     void hideBottomSpinner()
+    void hideBottomCommands()
     syncFooterVisibility()
   })
 

@@ -10,6 +10,7 @@ import {
   refreshLocationMcp,
   refreshLocationSkills,
 } from "./actions.js"
+import { AgentsTab, openOnlineAgentSearch } from "./agents.js"
 import { ActionButton, Divider } from "./components.js"
 import { FilesTab } from "./files.js"
 import { GitTab } from "./git.js"
@@ -184,6 +185,32 @@ export function Sidebar(props: {
   const triggerOnlineFromSearch = (submittedValue?: string) => {
     const q = (typeof submittedValue === "string" ? submittedValue : query()).trim()
     const tab = activeTab()
+    if (tab === "agents") {
+      try {
+        searchInput?.blur()
+      } catch {
+        // ignorar
+      }
+      deferAction(
+        () =>
+          void openOnlineAgentSearch(
+            ctx,
+            props.rpc,
+            root(),
+            q,
+            () => {
+              if (root()) {
+                ctx.data.location.agent.invalidate({ directory: root() })
+                void ctx.data.location.agent.sync({ directory: root() }).catch(() => undefined)
+              }
+            },
+            true,
+            hubLimit(),
+            prefs.language,
+          ),
+      )
+      return
+    }
     if (tab === "skills") {
       try {
         searchInput?.blur()
@@ -317,11 +344,11 @@ export function Sidebar(props: {
       },
       {
         id: "extender.sidebar.online",
-        title: L("Search online (Skills/MCP)", "Buscar online (Skills/MCP)"),
+        title: L("Search online (Agents/Skills/MCP)", "Buscar online (Agentes/Skills/MCP)"),
         group: "Extender",
         bind: "o",
         run: () => {
-          if (activeTab() === "skills" || activeTab() === "mcp") {
+          if (activeTab() === "agents" || activeTab() === "skills" || activeTab() === "mcp") {
             triggerOnlineFromSearch(query())
           }
         },
@@ -357,7 +384,7 @@ export function Sidebar(props: {
     >
       <box flexDirection="row" justifyContent="space-between" alignItems="center" height={1} flexShrink={0}>
         <text fg={c.accent} wrapMode="none">
-          <b>{navActive() ? "◆ Extender [⌨]" : "◆ Extender"}</b>
+          <b>{navActive() ? "◆ Jes Extender [⌨]" : "◆ Jes Extender"}</b>
         </text>
         <box flexDirection="row" gap={1} flexShrink={0}>
           <ActionButton
@@ -410,14 +437,14 @@ export function Sidebar(props: {
       </box>
 
       <box flexDirection="column" width="100%" flexShrink={0}>
-        <box flexDirection="row" gap={0} height={1} flexShrink={0} justifyContent="space-between">
+        <box flexDirection="row" gap={1} height={1} flexShrink={0} justifyContent="space-between">
           <For each={UI_TABS}>
             {(tab) => {
               const isActive = () => activeTab() === tab.id
               return (
                 <box
-                  paddingLeft={1}
-                  paddingRight={1}
+                  paddingLeft={0}
+                  paddingRight={0}
                   height={1}
                   flexShrink={0}
                   backgroundColor={isActive() ? c.bgActive : undefined}
@@ -434,7 +461,7 @@ export function Sidebar(props: {
                   }}
                 >
                   <text fg={isActive() ? c.text : c.muted} wrapMode="none">
-                    {isActive() ? <b>{tab.short}</b> : tab.short}
+                    {isActive() ? <b>{` ${tab.short} `}</b> : tab.short}
                   </text>
                 </box>
               )
@@ -456,11 +483,31 @@ export function Sidebar(props: {
             nav={nav}
           />
         </Show>
+        <Show when={activeTab() === "agents"}>
+          <AgentsTab
+            context={ctx}
+            rpc={props.rpc}
+            sessionID={activeSessionID()}
+            root={root()}
+            query={query()}
+            nav={nav}
+            language={prefs.language}
+            hubLimit={hubLimit()}
+          />
+        </Show>
         <Show when={activeTab() === "mcp"}>
           <McpTab context={ctx} rpc={props.rpc} root={root()} query={query()} nav={nav} />
         </Show>
         <Show when={activeTab() === "skills"}>
-          <SkillsTab context={ctx} rpc={props.rpc} root={root()} query={query()} nav={nav} />
+          <SkillsTab
+            context={ctx}
+            rpc={props.rpc}
+            root={root()}
+            query={query()}
+            nav={nav}
+            language={prefs.language}
+            hubLimit={hubLimit()}
+          />
         </Show>
         <Show when={activeTab() === "files"}>
           <FilesTab context={ctx} rpc={props.rpc} root={root()} query={query()} nav={nav} />

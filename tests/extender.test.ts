@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { normalizeAgentMarkdownToV2 } from "../src/server/agents.js"
 import { compactionPromptFor, normalizeCompaction, pruneCompactionMessages } from "../src/server/compaction.js"
 import { parseJsonc, stripJsonComments } from "../src/server/fs.js"
 import { DEFAULT_PROMPTS } from "../src/server/prompts.js"
@@ -21,9 +22,18 @@ describe("sidebar width & UI tabs", () => {
     expect(resolveSidebarWidth(100, 80)).toBe(55)
   })
 
-  test("UI_TABS uses Files instead of Arch and fits in one row", () => {
+  test("UI_TABS includes Agent and Files and fits in one row", () => {
     const shorts = UI_TABS.map((t) => t.short)
-    expect(shorts).toEqual(["Ses", "MCP", "Skills", "Files", "Git", "Run"])
+    expect(shorts).toEqual(["Ses", "Agent", "MCP", "Skill", "Files", "Git", "Run"])
+  })
+
+  test("normalizeAgentMarkdownToV2 produces clean V2 frontmatter without legacy fields", () => {
+    const raw = `---\nname: sql-pro\ndescription: SQL tuning expert\ntools: Read, Bash\n---\n\n# SQL Pro\nOptimize queries.`
+    const out = normalizeAgentMarkdownToV2(raw, "Fallback")
+    expect(out).toContain('description: "SQL tuning expert"')
+    expect(out).toContain("mode: all")
+    expect(out).not.toContain("tools:")
+    expect(out).toContain("# SQL Pro")
   })
 })
 

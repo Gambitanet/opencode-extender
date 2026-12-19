@@ -93,7 +93,7 @@ export async function openExtenderSettings(
     const curHubLimit = prefs.hubLimit ?? DEFAULT_UI_STATE.hubLimit
 
     const picked = await ctx.ui.dialog.select<string>({
-      title: L("⚙ Extender Settings", "⚙ Configuración de Extender"),
+      title: L("⚙ Jes Extender Settings", "⚙ Configuración de Jes Extender"),
       placeholder: L("Filter setting… ↑↓ move · Enter change · Esc close", "Filtra opción… ↑↓ mover · Enter cambiar · Esc cerrar"),
       options: [
         {
@@ -160,9 +160,9 @@ export async function openExtenderSettings(
           category: L("CHAT & HUD BAR", "CHAT Y BARRA HUD"),
         },
         {
-          title: L(`● Top working indicator: ${curWorking ? "ON" : "OFF"}`, `● Indicador "Trabajando…" arriba del chat: ${curWorking ? "ON" : "OFF"}`),
+          title: L(`● Working indicator above input: ${curWorking ? "ON" : "OFF"}`, `● Indicador "Trabajando…" sobre el cuadro de texto: ${curWorking ? "ON" : "OFF"}`),
           value: "showWorkingBanner",
-          description: L("Shows an animated working indicator with elapsed timer at the top of the chat (hides bottom one)", "Muestra el indicador animado con cronómetro arriba del chat (oculta el de abajo)"),
+          description: L("Shows working spinner & stop button between toolbar and input box (hides bottom esc interrupt)", "Muestra spinner y botón detener entre la barra de botones y el cuadro de texto (oculta el de abajo)"),
           category: L("CHAT & HUD BAR", "CHAT Y BARRA HUD"),
         },
         {
