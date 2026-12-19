@@ -330,7 +330,7 @@ export default Plugin.define({
       ],
     }))
 
-    // 1. Sidebar configurable, amplia y navegable con teclado (Ses / MCP / Skills / Files / Git / Run).
+    // 1. Sidebar configurable, amplia y navegable con teclado (Session/Sesión / Agent / MCP / Skill / Files / Git / Run).
     const stopSidebar = context.ui.slot({
       replace: "sidebar.content",
       render: (input) => (

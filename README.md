@@ -5,7 +5,7 @@
 Suite completa de extensión para **OpenCode TUI V2** pensada para trabajar más rápido, con teclado o ratón, y gastando mucho menos en tokens:
 
 - **Botón `[+]` dentro del propio cuadro de texto del chat**: abre un popup **Navegador de Archivos** completo para enviar cualquier archivo (imágenes, PDF, código, JSON, audio, binarios, hasta 20 MB, selección múltiple) a cualquier modelo (OpenRouter, Arena, Anthropic, OpenAI, Gemini, etc.).
-- **Sidebar amplia, configurable y 100% navegable con teclado** (`Alt+S`, `Alt+E`, `Alt+W/N`, `Alt+1..7`) + pestañas de sesión horizontales arriba + 7 pestañas en una sola fila: **Ses**, **Agent**, **MCP**, **Skill**, **Files**, **Git** y **Run**.
+- **Sidebar amplia, configurable y 100% navegable con teclado** (`Alt+S`, `Alt+E`, `Alt+W/N`, `Alt+1..7`) + pestañas de sesión horizontales arriba + 7 pestañas en una sola fila: **Sesión** (`Session` en inglés), **Agent**, **MCP**, **Skill**, **Files**, **Git** y **Run**, con flechas `‹ ›` para navegar horizontalmente cuando no caben según el tamaño de pantalla.
 - **Gestión total de Agentes V2 (`Agent`) y Skills editables (`Skill`)**:
   - **Agentes**: lista, busca, cambia de agente activo en 1 clic, crea nuevos agentes Markdown V2 (`~/.config/opencode/agents/` o `.opencode/agents/`), edita existentes o crea overrides de agentes integrados, duplica/borra, y busca e instala online desde **VoltAgent (175+)** y **wshobson/agents (500+)** con `Intro` en el buscador o `/hub-agents`.
   - **Skills**: edita **cualquier** `SKILL.md` en el editor interno (tanto locales como copias editables de skills integradas), crea, duplica o borra skills locales, y busca en 5 fuentes online (`skills.sh`, **ClawHub**, repos oficiales de **Anthropic/OpenAI/Vercel/Superpowers/Composio**, **GitHub**, **npm**).
@@ -115,7 +115,7 @@ Abre OpenCode o ejecuta `/reload` en una sesión activa.
 | --- | --- |
 | `Alt+E` / `/extender-settings` | **⚙ Configuración de Extender** (ancho del panel lateral, idioma EN/ES/Auto, posición `[+]`, barra HUD, coste/caché, archivos ocultos, límite Hub online) |
 | `Alt+W` / `Alt+N` | Ensanchar (`+4 cols`) / Estrechar (`-4 cols`) el panel lateral en tiempo real |
-| `Alt+1` .. `Alt+7` | Cambiar pestaña sidebar (`Ses`, `Agent`, `MCP`, `Skill`, `Files`, `Git`, `Run`) y enfocar teclado |
+| `Alt+1` .. `Alt+7` | Cambiar pestaña sidebar (`Sesión`/`Session`, `Agent`, `MCP`, `Skill`, `Files`, `Git`, `Run`) y enfocar teclado |
 | `Alt+S` | Entrar en modo teclado de la sidebar (`↑↓`/`jk` mover · `↵` abrir · `←→`/`hl` pestaña · `Backspace` plegar/subir · `/` buscar · `o` buscar online · `Esc` volver al chat) |
 | `Alt+F` | Enfocar el buscador de la sidebar (pulsar `Intro` en `Agent`, `Skill` o `MCP` busca directamente en internet) |
 | `/hub-agents [consulta]` | Buscar e instalar Agentes V2 en internet (VoltAgent + wshobson) |

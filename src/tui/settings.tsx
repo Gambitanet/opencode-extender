@@ -8,6 +8,7 @@ import {
   DEFAULT_UI_STATE,
   UI_TABS,
   tabLabel,
+  tabShort,
   type AttachButtonMode,
   type SidebarWidthPref,
   type TabID,
@@ -335,7 +336,7 @@ export async function openExtenderSettings(
         current: curDefTab,
         options: [
           { title: L("Remember last open tab", "Recordar última pestaña abierta"), value: "last" },
-          ...UI_TABS.map((t) => ({ title: `${t.short} · ${tabLabel(t, lang)}`, value: t.id })),
+          ...UI_TABS.map((t) => ({ title: `${tabShort(t, lang)} · ${tabLabel(t, lang)}`, value: t.id })),
         ],
       })
       if (next) {

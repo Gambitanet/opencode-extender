@@ -22,7 +22,7 @@ import {
   splitAbsolutePath,
 } from "../src/shared.js"
 import { resolveLocale, setActiveLanguagePref, t, tr } from "../src/tui/i18n.js"
-import { UI_TABS, resolveSidebarWidth } from "../src/tui/ui.js"
+import { UI_TABS, resolveSidebarWidth, resolveTabWindow, tabCellWidth, tabShort } from "../src/tui/ui.js"
 import { filterSelectOptions, matchesSearch, pathToFileUri } from "../src/tui/util.js"
 
 async function withTempConfig(fn: (dir: string) => Promise<void>): Promise<void> {
@@ -53,9 +53,35 @@ describe("sidebar width & UI tabs", () => {
     expect(resolveSidebarWidth(100, 80)).toBe(55)
   })
 
-  test("UI_TABS includes Agent and Files and fits in one row", () => {
-    const shorts = UI_TABS.map((t) => t.short)
-    expect(shorts).toEqual(["Ses", "Agent", "MCP", "Skill", "Files", "Git", "Run"])
+  test("UI_TABS uses Session/Sesión and fits in one row on default width", () => {
+    expect(UI_TABS.map((t) => t.shortEn)).toEqual(["Session", "Agent", "MCP", "Skill", "Files", "Git", "Run"])
+    expect(UI_TABS.map((t) => t.shortEs)).toEqual(["Sesión", "Agent", "MCP", "Skill", "Files", "Git", "Run"])
+    expect(tabShort(UI_TABS[0], "en")).toBe("Session")
+    expect(tabShort(UI_TABS[0], "es")).toBe("Sesión")
+    expect(resolveTabWindow(UI_TABS, 40, "sessions", "en").overflow).toBe(false)
+  })
+
+  test("resolveTabWindow scrolls horizontally and keeps active tab visible when narrow", () => {
+    const first = resolveTabWindow(UI_TABS, 34, "sessions", "en")
+    expect(first.overflow).toBe(true)
+    expect(first.hasRight).toBe(true)
+    expect(first.visible[0].id).toBe("sessions")
+    const usedFirst =
+      first.visible.reduce((sum, tab) => sum + tabCellWidth(tab, tab.id === "sessions", "en"), 0) +
+      Math.max(0, first.visible.length - 1)
+    expect(usedFirst).toBeLessThanOrEqual(34 - 2)
+
+    const last = resolveTabWindow(UI_TABS, 34, "runtime", "es")
+    expect(last.overflow).toBe(true)
+    expect(last.hasLeft).toBe(true)
+    expect(last.visible.some((tab) => tab.id === "runtime")).toBe(true)
+    const usedLast =
+      last.visible.reduce((sum, tab) => sum + tabCellWidth(tab, tab.id === "runtime", "es"), 0) +
+      Math.max(0, last.visible.length - 1)
+    expect(usedLast).toBeLessThanOrEqual(34 - 2)
+
+    expect(resolveTabWindow(UI_TABS, 38, "sessions", "es").overflow).toBe(false)
+    expect(resolveTabWindow(UI_TABS, 38, "sessions", "en").overflow).toBe(true)
   })
 
   test("normalizeAgentMarkdownToV2 produces clean V2 frontmatter without legacy fields", () => {

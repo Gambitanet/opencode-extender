@@ -19,9 +19,9 @@ Documento compacto diseñado para iterar rápido (incluso con modelos económico
   - `i18n.ts`: detección automática del idioma de la interfaz (`Auto` / `EN` / `ES`), helpers `tr(pref, en, es)` y `t(en, es)` (idioma activo para diálogos sin props). Los prompts y mensajes al modelo siempre van en inglés.
   - `settings.tsx`: panel interactivo **⚙ Extender Settings** (ancho de sidebar, idioma, botón `[+]`, HUD, coste/caché, ocultos, límite Hub).
   - `components.tsx`: **`ActionButton`**, `Divider`, `EmptyState`.
-  - `ui.ts`: pestañas (`UI_TABS`: `Ses`, `Agent`, `MCP`, `Skill`, `Files`, `Git`, `Run`), `SidebarNav` y `palette(theme)`.
+  - `ui.ts`: pestañas (`UI_TABS`: `Session`/`Sesión`, `Agent`, `MCP`, `Skill`, `Files`, `Git`, `Run`), `tabShort`/`tabLabel`, `resolveTabWindow` (ventana horizontal con flechas `‹ ›` si no caben), `SidebarNav` y `palette(theme)`.
   - `util.ts`: `deferAction`, `openSession`, `pathToFileUri`, `formatTokens/Bytes/Cost`, `fileIcon`.
-  - `sidebar.tsx`: ancho dinámico de la sidebar (`computeSidebarWidth`, configurable con `options.sidebarWidth`), buscador (`onSubmit` → búsqueda online en `Agent`/`Skill`/`MCP`), barra de 7 pestañas y capa completa de navegación por teclado (`Alt+S`).
+  - `sidebar.tsx`: ancho dinámico de la sidebar (`resolveSidebarWidth`, configurable con `options.sidebarWidth`), buscador (`onSubmit` → búsqueda online en `Agent`/`Skill`/`MCP`), barra de 7 pestañas con ventana deslizante y flechas `‹ ›` cuando no caben en pantalla, y capa completa de navegación por teclado (`Alt+S`).
   - `prompt-attach.tsx`: monta el botón `[+]` directamente dentro del contenedor del `textarea` del chat (`position: "absolute"`, `top: 1`, `right: 1`, `zIndex: 25`), con limpieza en `onCleanup` y fallback en `prompt.footer`.
   - `context-bar.tsx`: barra HUD encima del composer (contexto, `$`, `% caché`, agente, modelo, reasoning, `Compactar+`, `Plan`, `Prompts`, `⋯`).
   - `file-picker.tsx`: popup navegador de archivos (adjuntar hasta 20 MB vía `file://` URI, teclado completo + selección múltiple).

@@ -27,8 +27,10 @@ import {
   UI_TABS,
   palette,
   resolveSidebarWidth,
+  resolveTabWindow,
   tabLabel,
   tabPlaceholder,
+  tabShort,
   type SidebarNav,
   type TabID,
   type UiState,
@@ -58,6 +60,7 @@ export function Sidebar(props: {
   const [navActive, setNavActive] = createSignal(false)
   const [navIndex, setNavIndex] = createSignal(0)
   const [itemCount, setItemCount] = createSignal(0)
+  const [terminalCols, setTerminalCols] = createSignal(getTerminalColumns(ctx))
 
   let rootBox: any
   let searchInput: InputRenderable | undefined
@@ -73,11 +76,19 @@ export function Sidebar(props: {
     return UI_TABS.some((tab) => tab.id === stored) ? stored : "sessions"
   }
   const tabMeta = () => UI_TABS.find((tab) => tab.id === activeTab()) ?? UI_TABS[0]
+  const sidebarInnerCols = createMemo(() =>
+    Math.max(1, resolveSidebarWidth(terminalCols(), prefs.sidebarWidth, ctx.options?.sidebarWidth) - 2),
+  )
+  const tabLayout = createMemo(() =>
+    resolveTabWindow(UI_TABS, sidebarInnerCols(), activeTab(), prefs.language),
+  )
   const activeSessionID = createMemo(() => currentSessionID(ctx) ?? props.sessionID)
   const root = createMemo(() => sessionRoot(ctx, activeSessionID()))
   const hubLimit = () => prefs.hubLimit ?? DEFAULT_UI_STATE.hubLimit
 
   const applySidebarWidth = () => {
+    const cols = getTerminalColumns(ctx)
+    setTerminalCols((prev) => (prev === cols ? prev : cols))
     if (!rootBox) return
     if (!outerHost) {
       let cur: any = rootBox
@@ -95,7 +106,7 @@ export function Sidebar(props: {
       }
     }
     if (!outerHost) return
-    const target = resolveSidebarWidth(getTerminalColumns(ctx), prefs.sidebarWidth, ctx.options?.sidebarWidth)
+    const target = resolveSidebarWidth(cols, prefs.sidebarWidth, ctx.options?.sidebarWidth)
     try {
       outerHost.width = target
       if (innerPanel) innerPanel.width = target
@@ -439,36 +450,94 @@ export function Sidebar(props: {
       </box>
 
       <box flexDirection="column" width="100%" flexShrink={0}>
-        <box flexDirection="row" gap={1} height={1} flexShrink={0} justifyContent="space-between">
-          <For each={UI_TABS}>
-            {(tab) => {
-              const isActive = () => activeTab() === tab.id
-              return (
-                <box
-                  paddingLeft={0}
-                  paddingRight={0}
-                  height={1}
-                  flexShrink={0}
-                  backgroundColor={isActive() ? c.bgActive : undefined}
-                  onMouseDown={(event) => {
-                    if (event.button !== MouseButton.LEFT) return
-                    event.preventDefault()
-                    event.stopPropagation()
-                  }}
-                  onMouseUp={(event) => {
-                    if (event.button !== MouseButton.LEFT) return
-                    event.preventDefault()
-                    event.stopPropagation()
-                    setTab(tab.id)
-                  }}
-                >
-                  <text fg={isActive() ? c.text : c.muted} wrapMode="none">
-                    {isActive() ? <b>{` ${tab.short} `}</b> : tab.short}
-                  </text>
-                </box>
-              )
-            }}
-          </For>
+        <box flexDirection="row" alignItems="center" height={1} flexShrink={0} width="100%">
+          <Show when={tabLayout().overflow}>
+            <box
+              width={1}
+              height={1}
+              flexShrink={0}
+              backgroundColor={c.bgHigh}
+              onMouseDown={(event) => {
+                if (event.button !== MouseButton.LEFT) return
+                event.preventDefault()
+                event.stopPropagation()
+              }}
+              onMouseUp={(event) => {
+                if (event.button !== MouseButton.LEFT) return
+                event.preventDefault()
+                event.stopPropagation()
+                cycleTab(-1)
+              }}
+            >
+              <text fg={c.accent} wrapMode="none">
+                ‹
+              </text>
+            </box>
+          </Show>
+          <box
+            flexDirection="row"
+            alignItems="center"
+            flexGrow={1}
+            minWidth={0}
+            height={1}
+            gap={1}
+            justifyContent={tabLayout().overflow ? "flex-start" : "space-between"}
+            overflow="hidden"
+          >
+            <For each={tabLayout().visible}>
+              {(tab) => {
+                const isActive = () => activeTab() === tab.id
+                const short = () => tabShort(tab, prefs.language)
+                return (
+                  <box
+                    paddingLeft={0}
+                    paddingRight={0}
+                    height={1}
+                    flexShrink={0}
+                    backgroundColor={isActive() ? c.bgActive : undefined}
+                    onMouseDown={(event) => {
+                      if (event.button !== MouseButton.LEFT) return
+                      event.preventDefault()
+                      event.stopPropagation()
+                    }}
+                    onMouseUp={(event) => {
+                      if (event.button !== MouseButton.LEFT) return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      setTab(tab.id)
+                    }}
+                  >
+                    <text fg={isActive() ? c.text : c.muted} wrapMode="none">
+                      {isActive() ? <b>{` ${short()} `}</b> : short()}
+                    </text>
+                  </box>
+                )
+              }}
+            </For>
+          </box>
+          <Show when={tabLayout().overflow}>
+            <box
+              width={1}
+              height={1}
+              flexShrink={0}
+              backgroundColor={c.bgHigh}
+              onMouseDown={(event) => {
+                if (event.button !== MouseButton.LEFT) return
+                event.preventDefault()
+                event.stopPropagation()
+              }}
+              onMouseUp={(event) => {
+                if (event.button !== MouseButton.LEFT) return
+                event.preventDefault()
+                event.stopPropagation()
+                cycleTab(1)
+              }}
+            >
+              <text fg={c.accent} wrapMode="none">
+                ›
+              </text>
+            </box>
+          </Show>
         </box>
         <Divider theme={ctx.theme} />
       </box>

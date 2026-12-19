@@ -56,8 +56,10 @@ export const UI_STORE_KEY = "extender.ui"
 
 export interface TabMeta {
   id: TabID
-  /** Etiqueta compacta e internacional para caber siempre en 1 sola fila. */
-  short: string
+  /** Etiqueta compacta para la barra de pestañas en inglés. */
+  shortEn: string
+  /** Etiqueta compacta para la barra de pestañas en español. */
+  shortEs: string
   labelEn: string
   labelEs: string
   placeholderEn: string
@@ -76,7 +78,8 @@ export interface SidebarNav {
 export const UI_TABS: TabMeta[] = [
   {
     id: "sessions",
-    short: "Ses",
+    shortEn: "Session",
+    shortEs: "Sesión",
     labelEn: "Sessions",
     labelEs: "Sesiones",
     placeholderEn: "Search sessions or projects…",
@@ -84,7 +87,8 @@ export const UI_TABS: TabMeta[] = [
   },
   {
     id: "agents",
-    short: "Agent",
+    shortEn: "Agent",
+    shortEs: "Agent",
     labelEn: "Agents",
     labelEs: "Agentes",
     placeholderEn: "Search agents (Enter = web)…",
@@ -92,7 +96,8 @@ export const UI_TABS: TabMeta[] = [
   },
   {
     id: "mcp",
-    short: "MCP",
+    shortEn: "MCP",
+    shortEs: "MCP",
     labelEn: "MCP",
     labelEs: "MCP",
     placeholderEn: "Search MCP (Enter = web)…",
@@ -100,7 +105,8 @@ export const UI_TABS: TabMeta[] = [
   },
   {
     id: "skills",
-    short: "Skill",
+    shortEn: "Skill",
+    shortEs: "Skill",
     labelEn: "Skills",
     labelEs: "Skills",
     placeholderEn: "Search skills (Enter = web)…",
@@ -108,7 +114,8 @@ export const UI_TABS: TabMeta[] = [
   },
   {
     id: "files",
-    short: "Files",
+    shortEn: "Files",
+    shortEs: "Files",
     labelEn: "Files",
     labelEs: "Archivos",
     placeholderEn: "Filter files…",
@@ -116,7 +123,8 @@ export const UI_TABS: TabMeta[] = [
   },
   {
     id: "git",
-    short: "Git",
+    shortEn: "Git",
+    shortEs: "Git",
     labelEn: "Git & Diffs",
     labelEs: "Git y Diffs",
     placeholderEn: "Filter git changes…",
@@ -124,7 +132,8 @@ export const UI_TABS: TabMeta[] = [
   },
   {
     id: "runtime",
-    short: "Run",
+    shortEn: "Run",
+    shortEs: "Run",
     labelEn: "Shells & Agents",
     labelEs: "Shells y Agentes",
     placeholderEn: "Filter processes…",
@@ -132,12 +141,87 @@ export const UI_TABS: TabMeta[] = [
   },
 ]
 
+export function tabShort(tab: TabMeta, lang?: UiLanguagePref): string {
+  return tr(lang, tab.shortEn, tab.shortEs)
+}
+
 export function tabLabel(tab: TabMeta, lang?: UiLanguagePref): string {
   return tr(lang, tab.labelEn, tab.labelEs)
 }
 
 export function tabPlaceholder(tab: TabMeta, lang?: UiLanguagePref): string {
   return tr(lang, tab.placeholderEn, tab.placeholderEs)
+}
+
+export interface TabWindowLayout {
+  visible: TabMeta[]
+  start: number
+  end: number
+  overflow: boolean
+  hasLeft: boolean
+  hasRight: boolean
+}
+
+const TAB_GAP = 1
+const TAB_ARROW_WIDTH = 1
+
+export function tabCellWidth(tab: TabMeta, active: boolean, lang?: UiLanguagePref): number {
+  return tabShort(tab, lang).length + (active ? 2 : 0)
+}
+
+/**
+ * Calcula qué pestañas caben en el ancho disponible de la sidebar.
+ * Si no caben todas, devuelve una ventana contigua que siempre incluye la pestaña activa
+ * y reserva 2 columnas para las flechas ‹ › de navegación horizontal.
+ */
+export function resolveTabWindow(
+  tabs: TabMeta[],
+  availableCols: number,
+  activeId: string,
+  lang?: UiLanguagePref,
+): TabWindowLayout {
+  const n = tabs.length
+  if (n === 0) return { visible: [], start: 0, end: 0, overflow: false, hasLeft: false, hasRight: false }
+  const widths = tabs.map((tab) => tabCellWidth(tab, tab.id === activeId, lang))
+  const total = widths.reduce((acc, width) => acc + width, 0) + TAB_GAP * (n - 1)
+  const cols = Math.max(1, Math.floor(availableCols))
+  if (total <= cols) {
+    return { visible: tabs.slice(), start: 0, end: n, overflow: false, hasLeft: false, hasRight: false }
+  }
+  const tabBudget = Math.max(1, cols - TAB_ARROW_WIDTH * 2)
+  const found = tabs.findIndex((tab) => tab.id === activeId)
+  const activeIndex = found >= 0 ? found : 0
+  let start = activeIndex
+  let end = activeIndex + 1
+  let used = widths[activeIndex]
+  while (start > 0 || end < n) {
+    let added = false
+    if (start > 0) {
+      const nextWidth = widths[start - 1] + TAB_GAP
+      if (used + nextWidth <= tabBudget) {
+        start -= 1
+        used += nextWidth
+        added = true
+      }
+    }
+    if (end < n) {
+      const nextWidth = widths[end] + TAB_GAP
+      if (used + nextWidth <= tabBudget) {
+        end += 1
+        used += nextWidth
+        added = true
+      }
+    }
+    if (!added) break
+  }
+  return {
+    visible: tabs.slice(start, end),
+    start,
+    end,
+    overflow: true,
+    hasLeft: start > 0,
+    hasRight: end < n,
+  }
 }
 
 /** Calcula el ancho efectivo de la sidebar en columnas según el tamaño de terminal y la preferencia. */

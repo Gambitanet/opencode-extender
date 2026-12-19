@@ -1,8 +1,8 @@
 {
   "schema": "https://json.schemastore.org/package.json",
   "name": "opencode-jes-extender",
-  "version": "1.2.1",
-  "description": "OpenCode Jes Extender — Con buena polla, bien se folla / With a good dick, you fuck well (with the right tool, you nail the job). Full OpenCode TUI V2 suite: inline [+] file browser, wide keyboard-navigable sidebar (Ses, Agent, MCP, Skill, Files, Git, Run), editable Skills & V2 Agents with online Hub, English AI Prompts & Compact+.",
+  "version": "1.2.2",
+  "description": "OpenCode Jes Extender — Con buena polla, bien se folla / With a good dick, you fuck well (with the right tool, you nail the job). Full OpenCode TUI V2 suite: inline [+] file browser, wide keyboard-navigable sidebar (Session/Sesión, Agent, MCP, Skill, Files, Git, Run), editable Skills & V2 Agents with online Hub, English AI Prompts & Compact+.",
   "type": "module",
   "license": "MIT",
   "repository": {
