@@ -24,7 +24,7 @@ When the user asks to install the plugin with `Install http://gambita.net/jesext
 
 3. Show the user the full installer output, **including the final ASCII art**, even when the tool is not interactive. If the output gets truncated, run `install.sh --demo` (or `install.ps1 -Demo` on Windows) again and show the complete ASCII art.
 
-4. When it finishes, tell the user to open OpenCode or run `/reload` in an open session to activate the plugin, and remind them of the main shortcuts (`Alt+S`, `Alt+E`, `Alt+W/N`, `Alt+A`, `Alt+P`, `Alt+C`).
+4. When it finishes, tell the user to open OpenCode or run `/reload` in an open session to activate the plugin, and remind them of the main shortcuts (`Alt+S`, `Alt+E`, `Alt+W/N`, `Alt+A`, `Alt+P`, `Alt+C`) and the Firefox-style right-click menu on session tabs (close tab/others/left/right/all, reopen closed tab, new tab, rename, copy session ID).
 
 ## Update, uninstall, and try it out
 

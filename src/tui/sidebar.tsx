@@ -35,7 +35,6 @@ import {
   type TabID,
   type UiState,
 } from "./ui.js"
-import { trackOpenTabs } from "./tabs.js"
 import { currentSessionID, deferAction, sessionRoot } from "./util.js"
 
 export function Sidebar(props: {
@@ -86,11 +85,6 @@ export function Sidebar(props: {
   const activeSessionID = createMemo(() => currentSessionID(ctx) ?? props.sessionID)
   const root = createMemo(() => sessionRoot(ctx, activeSessionID()))
 
-  // Mantiene el historial de pestañas cerradas (incluidas las cerradas desde la barra nativa).
-  createEffect(() => {
-    if (!ctx.ui.tabs.enabled()) return
-    trackOpenTabs(ctx.ui.tabs.list())
-  })
   const hubLimit = () => prefs.hubLimit ?? DEFAULT_UI_STATE.hubLimit
 
   const applySidebarWidth = () => {

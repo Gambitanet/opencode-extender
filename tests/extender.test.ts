@@ -36,11 +36,13 @@ import { resolveLocale, setActiveLanguagePref, t, tr } from "../src/tui/i18n.js"
 import {
   closedTabList,
   popClosedTab,
+  pushClosedTab,
   removeClosedTab,
   resetClosedTabHistory,
   selectTabsToClose,
   trackOpenTabs,
 } from "../src/tui/tabs.js"
+import { closeTabs, closeTabsByMode, reopenClosedTab } from "../src/tui/tab-actions.js"
 import { UI_TABS, resolveSidebarWidth, resolveTabWindow, tabCellWidth, tabShort } from "../src/tui/ui.js"
 import { errorMessage, filterSelectOptions, matchesSearch, pathToFileUri } from "../src/tui/util.js"
 
@@ -149,6 +151,65 @@ describe("session tab management", () => {
     removeClosedTab("c")
     removeClosedTab("missing")
     expect(closedTabList().map((tab) => tab.sessionID)).toEqual(["d"])
+    resetClosedTabHistory()
+  })
+
+  const createTabContext = () => {
+    const closed: string[] = []
+    const focused: string[] = []
+    const toasts: Array<{ message: string }> = []
+    const current = tabs.map((tab) => ({ ...tab }))
+    const ctx: any = {
+      ui: {
+        tabs: {
+          enabled: () => true,
+          list: () => current,
+          close: (id: string) => {
+            const index = current.findIndex((tab) => tab.sessionID === id)
+            if (index < 0) return false
+            current.splice(index, 1)
+            closed.push(id)
+            return true
+          },
+          focus: (id: string) => {
+            focused.push(id)
+            return current.some((tab) => tab.sessionID === id)
+          },
+        },
+        toast: { show: (toast: { message: string }) => toasts.push(toast) },
+        router: { navigate: () => undefined },
+      },
+      data: { session: { list: () => current.map((tab) => ({ id: tab.sessionID, title: tab.title })) } },
+    }
+    return { ctx, closed, focused, toasts }
+  }
+
+  test("closeTabsByMode closes Firefox-like ranges and reports multi-close", () => {
+    const { ctx, closed, toasts } = createTabContext()
+    closeTabsByMode(ctx, "c", "others", "es")
+    expect(closed).toEqual(["a", "b", "d"])
+    expect(toasts.map((toast) => toast.message)).toEqual(["3 pestañas cerradas"])
+
+    const single = createTabContext()
+    closeTabs(single.ctx, ["b"], "en")
+    expect(single.closed).toEqual(["b"])
+    expect(single.toasts).toHaveLength(0)
+  })
+
+  test("reopenClosedTab restores the latest live session and reports empty history", () => {
+    resetClosedTabHistory()
+    const empty = createTabContext()
+    reopenClosedTab(empty.ctx, "es")
+    expect(empty.focused).toEqual([])
+    expect(empty.toasts.map((toast) => toast.message)).toEqual(["No hay pestañas cerradas recientes que reabrir"])
+
+    pushClosedTab({ sessionID: "gone", title: "Gone" })
+    pushClosedTab({ sessionID: "c", title: "C" })
+    const restored = createTabContext()
+    reopenClosedTab(restored.ctx, "en")
+    expect(restored.focused).toEqual(["c"])
+    expect(restored.toasts).toHaveLength(0)
+    expect(closedTabList().map((tab) => tab.sessionID)).toEqual(["gone"])
     resetClosedTabHistory()
   })
 

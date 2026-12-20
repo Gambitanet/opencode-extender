@@ -31,7 +31,7 @@ The `[+]` button lives inside the chat text box and opens a **File Browser** pop
 
 ### Wide Sidebar: Size Counts Here Too
 
-Configurable sidebar, 100% keyboard-navigable (`Alt+S`, `Alt+E`, `Alt+W/N`, `Alt+1..7`), horizontal session tabs, and 7 tabs in one row: **Session**, **Agent**, **MCP**, **Skill**, **Files**, **Git**, and **Run**. If they don't fit, `‹ ›` shows up to move around. Wide when you need it, snug when it counts — just how it should be.
+Configurable sidebar, 100% keyboard-navigable (`Alt+S`, `Alt+E`, `Alt+W/N`, `Alt+1..7`), horizontal session tabs, and 7 tabs in one row: **Session**, **Agent**, **MCP**, **Skill**, **Files**, **Git**, and **Run**. If they don't fit, `‹ ›` shows up to move around. Right-click any OpenCode tab for a Firefox-style menu: close tab, close other tabs, close tabs to the left/right, close all, reopen closed tab, new tab, rename, and copy session ID. Wide when you need it, snug when it counts — just how it should be.
 
 ### Agents and Skills: Do It Yourself
 
@@ -247,7 +247,7 @@ El botón `[+]` vive dentro del propio cuadro de texto del chat y abre un **Nave
 
 ### Sidebar ancha: el tamaño también cuenta aquí
 
-Sidebar configurable y 100% navegable con teclado (`Alt+S`, `Alt+E`, `Alt+W/N`, `Alt+1..7`), pestañas de sesión horizontales y 7 pestañas en una fila: **Session**, **Agent**, **MCP**, **Skill**, **Files**, **Git** y **Run**. Si no caben, aparecen `‹ ›` para moverte. Ancha cuando hace falta, recogida cuando toca: como debe ser.
+Sidebar configurable y 100% navegable con teclado (`Alt+S`, `Alt+E`, `Alt+W/N`, `Alt+1..7`), pestañas de sesión horizontales y 7 pestañas en una fila: **Session**, **Agent**, **MCP**, **Skill**, **Files**, **Git** y **Run**. Si no caben, aparecen `‹ ›` para moverte. Clic derecho en cualquier pestaña de OpenCode para un menú estilo Firefox: cerrar pestaña, cerrar las otras, cerrar a izquierda/derecha, cerrar todas, reabrir cerrada, nueva pestaña, renombrar y copiar ID de sesión. Ancha cuando hace falta, recogida cuando toca: como debe ser.
 
 ### Agentes y Skills: te lo montas tú
 

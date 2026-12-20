@@ -8,7 +8,8 @@ import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openFilePicker } from "./file-picker.js"
 import { tr, type UiLanguagePref } from "./i18n.js"
 import { palette, type SidebarNav } from "./ui.js"
-import { closedTabCount, popClosedTab, removeClosedTab, selectTabsToClose, type CloseTabsMode } from "./tabs.js"
+import { closedTabCount, removeClosedTab, selectTabsToClose, type CloseTabsMode } from "./tabs.js"
+import { closeTabs as closeTabIDs, closeTabsByMode as closeTabIDsByMode, reopenClosedTab as reopenLastClosedTab } from "./tab-actions.js"
 import { baseName, deferAction, errorMessage, isDoubleClick, openSession, shortText } from "./util.js"
 
 interface SessionGroup {
@@ -42,43 +43,12 @@ export function SessionsTab(props: {
     return ids
   })
 
-  const closeTabs = (ids: string[]) => {
-    if (!ctx.ui.tabs.enabled()) return
-    let closed = 0
-    for (const id of ids) {
-      if (ctx.ui.tabs.close(id)) closed++
-    }
-    if (closed > 1) {
-      ctx.ui.toast.show({
-        message: L(`${closed} tabs closed`, `${closed} pestañas cerradas`),
-        variant: "info",
-        duration: 1600,
-      })
-    }
-  }
+  const closeTabs = (ids: string[]) => closeTabIDs(ctx, ids, props.language)
 
-  const closeTabsByMode = (targetID: string, mode: CloseTabsMode) => {
-    if (!ctx.ui.tabs.enabled()) return
-    closeTabs(selectTabsToClose(ctx.ui.tabs.list(), targetID, mode))
-  }
+  const closeTabsByMode = (targetID: string, mode: CloseTabsMode) =>
+    closeTabIDsByMode(ctx, targetID, mode, props.language)
 
-  const reopenClosedTab = () => {
-    if (!ctx.ui.tabs.enabled()) return
-    const sessions = ctx.data.session.list() ?? []
-    let last = popClosedTab()
-    while (last) {
-      const exists = sessions.some((session: any) => String(session.id) === last!.sessionID)
-      if (exists) {
-        openSession(ctx, last.sessionID)
-        return
-      }
-      last = popClosedTab()
-    }
-    ctx.ui.toast.show({
-      message: L("No recently closed tabs to reopen", "No hay pestañas cerradas recientes que reabrir"),
-      variant: "info",
-    })
-  }
+  const reopenClosedTab = () => reopenLastClosedTab(ctx, props.language)
 
   const groups = createMemo<SessionGroup[]>(() => {
     const query = props.query.trim().toLowerCase()

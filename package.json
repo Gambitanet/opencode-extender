@@ -1,7 +1,7 @@
 {
   "schema": "https://json.schemastore.org/package.json",
   "name": "opencode-jes-extender",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "OpenCode Jes Extender — Con buena polla, bien se folla / With a good dick, you fuck well. Plugin para OpenCode TUI V2: sidebar ancha, navegador [+] de archivos, Agentes V2 y Skills editables, MCP online, Prompts con IA y Compactar+ para ahorrar tokens sin correrse antes de tiempo.",
   "type": "module",
   "license": "MIT",

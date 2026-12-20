@@ -13,6 +13,7 @@ import { PromptAttachButton } from "./prompt-attach.js"
 import { openPromptsDialog } from "./prompts.js"
 import { openExtenderSettings } from "./settings.js"
 import { Sidebar } from "./sidebar.js"
+import { TabMenuHost } from "./tab-menu.js"
 import { DEFAULT_UI_STATE, UI_STORE_KEY, UI_TABS, resolveSidebarWidth, tabLabel, type UiState } from "./ui.js"
 import { compactionModeLabel, currentSessionID, formatTokens, sessionRoot } from "./util.js"
 
@@ -373,11 +374,18 @@ export default Plugin.define({
       render: (input) => <PromptAttachButton context={context} rpc={rpc} prefs={ui} sessionID={input.sessionID} />,
     })
 
+    // 4. Host global del menú contextual estilo Firefox de las pestañas nativas (visible en cualquier layout).
+    const stopTabMenu = context.ui.slot({
+      append: "app",
+      render: () => <TabMenuHost context={context} prefs={ui} />,
+    })
+
     return () => {
       stopIdleListener()
       stopSidebar()
       stopContextBar()
       stopAttach()
+      stopTabMenu()
     }
   },
 })

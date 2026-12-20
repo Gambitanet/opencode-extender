@@ -1,5 +1,3 @@
-import { createSignal } from "solid-js"
-
 export interface SessionTabLike {
   sessionID: string
   title?: string
@@ -31,7 +29,7 @@ export function selectTabsToClose(
 }
 
 const MAX_CLOSED_TABS = 25
-const [closedTabs, setClosedTabs] = createSignal<ClosedTab[]>([])
+let closedTabs: ClosedTab[] = []
 let knownTabs = new Map<string, string>()
 
 /** Registra el estado actual de pestañas y apila las que hayan desaparecido. */
@@ -44,37 +42,36 @@ export function trackOpenTabs(tabs: readonly SessionTabLike[]): void {
   }
   knownTabs = current
   if (removed.length === 0) return
-  setClosedTabs((list) => [...list, ...removed].slice(-MAX_CLOSED_TABS))
+  closedTabs = [...closedTabs, ...removed].slice(-MAX_CLOSED_TABS)
 }
 
 export function closedTabList(): ClosedTab[] {
-  return closedTabs()
+  return [...closedTabs]
 }
 
 export function closedTabCount(): number {
-  return closedTabs().length
+  return closedTabs.length
 }
 
 export function pushClosedTab(tab: ClosedTab): void {
   if (!tab.sessionID) return
-  setClosedTabs((list) => [...list.filter((item) => item.sessionID !== tab.sessionID), tab].slice(-MAX_CLOSED_TABS))
+  closedTabs = [...closedTabs.filter((item) => item.sessionID !== tab.sessionID), tab].slice(-MAX_CLOSED_TABS)
 }
 
 export function popClosedTab(): ClosedTab | undefined {
-  const list = closedTabs()
-  const last = list[list.length - 1]
+  const last = closedTabs[closedTabs.length - 1]
   if (!last) return undefined
-  setClosedTabs(list.slice(0, -1))
+  closedTabs = closedTabs.slice(0, -1)
   return last
 }
 
 /** Quita una pestaña del historial (por ejemplo, al eliminar su sesión). */
 export function removeClosedTab(sessionID: string): void {
-  setClosedTabs((list) => list.filter((tab) => tab.sessionID !== sessionID))
+  closedTabs = closedTabs.filter((tab) => tab.sessionID !== sessionID)
 }
 
 /** Solo para tests: limpia el historial y las pestañas conocidas. */
 export function resetClosedTabHistory(): void {
   knownTabs = new Map()
-  setClosedTabs([])
+  closedTabs = []
 }
