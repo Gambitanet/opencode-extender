@@ -1,34 +1,44 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-import type { CompactionConfig, CompactionStrategy } from "../rpc.js"
+import type { CompactionConfig, CompactionMode, CompactionStrategy } from "../rpc.js"
+import { VALID_COMPACTION_MODES, VALID_COMPACTION_STRATEGIES } from "../compaction-policy.js"
 import { configDir, jsonSafe, parseJsonc } from "./fs.js"
 
 export const COMPACTION_STORAGE_KEY = "extender.compaction"
 
 export const DEFAULT_COMPACTION: CompactionConfig = {
+  mode: "auto",
   strategy: "economy",
   auto: true,
   autoTokenThreshold: 150_000,
   autoPercentThreshold: 70,
   pruneBeforeCompact: true,
+  proactivePrune: true,
   useSmallModel: true,
   keepRecentTurns: 4,
 }
 
-const VALID_STRATEGIES: readonly CompactionStrategy[] = ["economy", "balanced", "prune", "micro"]
+export { resolveCompactionPolicy } from "../compaction-policy.js"
+export type { CompactionModelInfo, ResolvedCompactionPolicy, ResolvedProfile, PruneLevel } from "../compaction-policy.js"
 
 export function normalizeCompaction(raw: unknown): CompactionConfig {
   const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, any>
-  const strategy = VALID_STRATEGIES.includes(input.strategy) ? (input.strategy as CompactionStrategy) : DEFAULT_COMPACTION.strategy
+  const mode = VALID_COMPACTION_MODES.includes(input.mode) ? (input.mode as CompactionMode) : DEFAULT_COMPACTION.mode
+  const strategy = VALID_COMPACTION_STRATEGIES.includes(input.strategy)
+    ? (input.strategy as CompactionStrategy)
+    : DEFAULT_COMPACTION.strategy
   const clamp = (val: unknown, fallback: number, min: number, max: number) =>
     typeof val === "number" && Number.isFinite(val) ? Math.min(max, Math.max(min, Math.round(val))) : fallback
 
   return jsonSafe({
+    mode,
     strategy,
     auto: typeof input.auto === "boolean" ? input.auto : DEFAULT_COMPACTION.auto,
     autoTokenThreshold: clamp(input.autoTokenThreshold, DEFAULT_COMPACTION.autoTokenThreshold, 0, 1_000_000),
     autoPercentThreshold: clamp(input.autoPercentThreshold, DEFAULT_COMPACTION.autoPercentThreshold, 25, 95),
-    pruneBeforeCompact: typeof input.pruneBeforeCompact === "boolean" ? input.pruneBeforeCompact : DEFAULT_COMPACTION.pruneBeforeCompact,
+    pruneBeforeCompact:
+      typeof input.pruneBeforeCompact === "boolean" ? input.pruneBeforeCompact : DEFAULT_COMPACTION.pruneBeforeCompact,
+    proactivePrune: typeof input.proactivePrune === "boolean" ? input.proactivePrune : DEFAULT_COMPACTION.proactivePrune,
     useSmallModel: typeof input.useSmallModel === "boolean" ? input.useSmallModel : DEFAULT_COMPACTION.useSmallModel,
     keepRecentTurns: clamp(input.keepRecentTurns, DEFAULT_COMPACTION.keepRecentTurns, 1, 12),
   })
@@ -71,15 +81,20 @@ Produce a structured, ultra-dense summary (~5-10% of original context) optimized
 Omit greetings, redundant explanations, long code dumps, and raw tool outputs.`
 }
 
-/**
- * Recorta salidas gigantes de herramientas en mensajes antiguos ANTES de enviar la petición
- * de compactación al modelo, ahorrando hasta 50-70% de tokens en la propia llamada de compactación.
- */
-export function pruneCompactionMessages(messages: Array<Record<string, any>>, keepRecentMessages: number): number {
+interface PruneLimits {
+  toolChars: number
+  textChars: number
+}
+
+function pruneMessagesWithLimits(
+  messages: Array<Record<string, any>>,
+  keepRecentMessages: number,
+  limits: PruneLimits,
+): number {
   const cutoff = Math.max(0, messages.length - keepRecentMessages)
   let savedChars = 0
-  const MAX_TOOL_CHARS = 1800
-  const MAX_TEXT_CHARS = 6000
+  const MAX_TOOL_CHARS = limits.toolChars
+  const MAX_TEXT_CHARS = limits.textChars
 
   for (let i = 0; i < cutoff; i++) {
     const msg = messages[i]
@@ -108,19 +123,72 @@ export function pruneCompactionMessages(messages: Array<Record<string, any>>, ke
       }
       if (typeof part.output === "string" && part.output.length > MAX_TOOL_CHARS) {
         savedChars += part.output.length - MAX_TOOL_CHARS
-        part.output = `${part.output.slice(0, 1100)}\n[… tool output pruned: ${part.output.length - MAX_TOOL_CHARS} chars …]\n${part.output.slice(-400)}`
+        part.output = `${part.output.slice(0, Math.round(MAX_TOOL_CHARS * 0.61))}\n[… tool output pruned: ${part.output.length - MAX_TOOL_CHARS} chars …]\n${part.output.slice(-Math.round(MAX_TOOL_CHARS * 0.22))}`
       }
       if (Array.isArray(part.content)) {
         for (const nested of part.content) {
           if (nested && typeof nested === "object" && typeof nested.text === "string" && nested.text.length > MAX_TOOL_CHARS) {
             savedChars += nested.text.length - MAX_TOOL_CHARS
-            nested.text = `${nested.text.slice(0, 1100)}\n[… pruned ${nested.text.length - MAX_TOOL_CHARS} chars …]\n${nested.text.slice(-400)}`
+            nested.text = `${nested.text.slice(0, Math.round(MAX_TOOL_CHARS * 0.61))}\n[… pruned ${nested.text.length - MAX_TOOL_CHARS} chars …]\n${nested.text.slice(-Math.round(MAX_TOOL_CHARS * 0.22))}`
           }
         }
       }
     }
   }
   return savedChars
+}
+
+/**
+ * Copia superficial de los mensajes/clausuras que la poda puede modificar, para no tocar
+ * el historial guardado de la sesión al podar la petición saliente.
+ */
+export function clonePrunableMessages(
+  messages: Array<Record<string, any>>,
+): Array<Record<string, any>> {
+  return messages.map((msg) => {
+    if (!msg || typeof msg !== "object") return msg
+    const content = msg.content
+    if (!Array.isArray(content)) return { ...msg }
+    return {
+      ...msg,
+      content: content.map((part: any) => {
+        if (!part || typeof part !== "object") return part
+        const cloned: Record<string, any> = { ...part }
+        if (Array.isArray(part.content)) {
+          cloned.content = part.content.map((nested: any) => (nested && typeof nested === "object" ? { ...nested } : nested))
+        }
+        return cloned
+      }),
+    }
+  })
+}
+
+/**
+ * Recorta salidas gigantes de herramientas en mensajes antiguos ANTES de enviar la petición
+ * de compactación al modelo, ahorrando hasta 50-70% de tokens en la propia llamada de compactación.
+ */
+export function pruneCompactionMessages(messages: Array<Record<string, any>>, keepRecentMessages: number): number {
+  return pruneMessagesWithLimits(messages, keepRecentMessages, { toolChars: 1800, textChars: 6000 })
+}
+
+export const PROACTIVE_PRUNE_LIMITS = {
+  light: { keepRecentMessages: 8, toolChars: 3000, textChars: 9000 },
+  aggressive: { keepRecentMessages: 4, toolChars: 1200, textChars: 4000 },
+} as const
+
+/**
+ * Poda proactiva aplicada a la petición saliente (hook `context`): recorta salidas largas
+ * de mensajes antiguos sin resumir ni tocar el historial guardado de la sesión.
+ */
+export function pruneProactiveMessages(
+  messages: Array<Record<string, any>>,
+  level: "light" | "aggressive",
+): number {
+  const spec = PROACTIVE_PRUNE_LIMITS[level] ?? PROACTIVE_PRUNE_LIMITS.light
+  return pruneMessagesWithLimits(messages, spec.keepRecentMessages, {
+    toolChars: spec.toolChars,
+    textChars: spec.textChars,
+  })
 }
 
 /** Lee `small_model` de ~/.config/opencode/opencode.json si existe (formato `provider/model`). */

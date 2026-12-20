@@ -2,6 +2,7 @@ import type { Plugin } from "@opencode/plugin/tui"
 import type { Renderable } from "@opentui/core"
 import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { Store } from "solid-js/store"
+import { resolveCompactionPolicy } from "../compaction-policy.js"
 import type { CompactionConfig, ExtenderClient } from "../rpc.js"
 import { createNewSession, hasKeymapCommand, openModelPicker, openNativeSettings } from "./actions.js"
 import { openCompactionMenu } from "./compaction.js"
@@ -116,6 +117,21 @@ export function ContextBar(props: {
     return undefined
   })
 
+  const compPolicy = createMemo(() => {
+    const cfg = compCfg()
+    if (!cfg) return undefined
+    return resolveCompactionPolicy(cfg, selectedModel() as any)
+  })
+
+  const shortProfile = (profile: string) => {
+    if (profile === "economy") return L("ECON", "ECON")
+    if (profile === "balanced") return L("BAL", "EQUI")
+    if (profile === "performance") return L("PERF", "REND")
+    if (profile === "prune") return L("PRUNE", "PODA")
+    if (profile === "manual") return L("MANUAL", "MANUAL")
+    return L("CUSTOM", "CUSTOM")
+  }
+
   const currentModelShort = createMemo(() => {
     const current = ctx.ui.model.current()
     const meta = selectedModel() as any
@@ -163,15 +179,28 @@ export function ContextBar(props: {
     return `${"█".repeat(filled)}${"░".repeat(8 - filled)} ${pct}%`
   }
 
+  const effectiveThreshold = () => {
+    const p = compPolicy()
+    if (!p) return compCfg()?.autoTokenThreshold ?? 150_000
+    return p.thresholdTokens
+  }
+
   const ctxColor = () => {
     const m = metrics()
-    const threshold = compCfg()?.autoTokenThreshold ?? 150_000
-    if (m.pct >= 80 || (threshold > 0 && m.used >= threshold)) return c.error
-    if (m.pct >= 60 || (threshold > 0 && m.used >= threshold * 0.8)) return c.warning
+    const p = compPolicy()
+    const threshold = p?.thresholdTokens ?? compCfg()?.autoTokenThreshold ?? 150_000
+    const limitPct = p?.auto ? p.thresholdPercent : (compCfg()?.autoPercentThreshold ?? 70)
+    if ((threshold > 0 && m.used >= threshold) || (limitPct > 0 && m.pct >= Math.min(95, limitPct + 10)) || m.pct >= 90)
+      return c.error
+    if ((threshold > 0 && m.used >= threshold * 0.8) || m.pct >= 60) return c.warning
     return c.muted
   }
 
-  const highCostWarning = () => props.prefs.showTokenWarning !== false && metrics().used >= 150_000
+  const highCostWarning = () => {
+    if (props.prefs.showTokenWarning === false) return false
+    const threshold = effectiveThreshold()
+    return threshold > 0 && metrics().used >= threshold
+  }
 
   // Ocultar la fila intermedia nativa ("Press ctrl+b to move running work...") mientras corre
   const syncNativeRow = () => {
@@ -416,18 +445,21 @@ export function ContextBar(props: {
               </Show>
               <Show when={highCostWarning()}>
                 <text fg={c.error} wrapMode="none" flexShrink={0}>
-                  {" ⚠ >150k"}
+                  {` ⚠ >${formatTokens(effectiveThreshold())}`}
                 </text>
               </Show>
             </box>
             <Show when={compCfg()}>
-              {(cfg) => (
-                <text fg={cfg().auto ? c.success : c.muted} wrapMode="none" flexShrink={0}>
-                  {cfg().auto
-                    ? `AUTO ${cfg().autoTokenThreshold > 0 ? formatTokens(cfg().autoTokenThreshold) : `${cfg().autoPercentThreshold}%`}`
-                    : "AUTO OFF"}
-                </text>
-              )}
+              <text fg={compPolicy()?.auto ? c.success : c.muted} wrapMode="none" flexShrink={0}>
+                {(() => {
+                  const p = compPolicy()
+                  if (!p) return "AUTO"
+                  if (p.profile === "prune") return L("SOLO PODA", "SOLO PODA")
+                  if (!p.auto) return "AUTO OFF"
+                  const cap = p.thresholdTokens > 0 ? formatTokens(p.thresholdTokens) : `${p.thresholdPercent}%`
+                  return `AUTO ${shortProfile(p.profile)} ${cap}`
+                })()}
+              </text>
             </Show>
           </box>
 

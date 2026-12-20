@@ -3,27 +3,46 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
 import { locateAgent, normalizeAgentMarkdownToV2, removeAgent, saveAgent } from "../src/server/agents.js"
-import { compactionPromptFor, normalizeCompaction, pruneCompactionMessages } from "../src/server/compaction.js"
+import {
+  clonePrunableMessages,
+  compactionPromptFor,
+  normalizeCompaction,
+  pruneCompactionMessages,
+  pruneProactiveMessages,
+} from "../src/server/compaction.js"
+import { resolveCompactionPolicy } from "../src/compaction-policy.js"
 import {
   createSkill,
   parseJsonc,
   pathExists,
+  readTextFile,
   removeSkillFile,
   saveSkillOverride,
   slugify,
   stripJsonComments,
+  writeTextFile,
 } from "../src/server/fs.js"
 import { DEFAULT_PROMPTS } from "../src/server/prompts.js"
 import {
   MAX_ATTACH_BYTES,
   applySkillFrontmatterName,
   buildAttachmentPromptText,
+  defaultProjectDirectory,
   isAttachSizeAllowed,
+  projectFolderName,
   splitAbsolutePath,
 } from "../src/shared.js"
 import { resolveLocale, setActiveLanguagePref, t, tr } from "../src/tui/i18n.js"
+import {
+  closedTabList,
+  popClosedTab,
+  removeClosedTab,
+  resetClosedTabHistory,
+  selectTabsToClose,
+  trackOpenTabs,
+} from "../src/tui/tabs.js"
 import { UI_TABS, resolveSidebarWidth, resolveTabWindow, tabCellWidth, tabShort } from "../src/tui/ui.js"
-import { filterSelectOptions, matchesSearch, pathToFileUri } from "../src/tui/util.js"
+import { errorMessage, filterSelectOptions, matchesSearch, pathToFileUri } from "../src/tui/util.js"
 
 async function withTempConfig(fn: (dir: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "extender-test-"))
@@ -94,6 +113,64 @@ describe("sidebar width & UI tabs", () => {
   })
 })
 
+describe("session tab management", () => {
+  const tabs = [
+    { sessionID: "a", title: "A" },
+    { sessionID: "b", title: "B" },
+    { sessionID: "c", title: "C" },
+    { sessionID: "d", title: "D" },
+  ]
+
+  test("selectTabsToClose implements Firefox-like close ranges", () => {
+    expect(selectTabsToClose(tabs, "c", "others")).toEqual(["a", "b", "d"])
+    expect(selectTabsToClose(tabs, "c", "left")).toEqual(["a", "b"])
+    expect(selectTabsToClose(tabs, "c", "right")).toEqual(["d"])
+    expect(selectTabsToClose(tabs, "a", "left")).toEqual([])
+    expect(selectTabsToClose(tabs, "d", "right")).toEqual([])
+    expect(selectTabsToClose(tabs, "c", "all")).toEqual(["a", "b", "c", "d"])
+    expect(selectTabsToClose(tabs, "missing", "others")).toEqual([])
+  })
+
+  test("trackOpenTabs records closures and popClosedTab returns the latest", () => {
+    resetClosedTabHistory()
+    trackOpenTabs(tabs)
+    trackOpenTabs(tabs.slice(0, 3))
+    trackOpenTabs(tabs.slice(0, 1))
+    expect(closedTabList().map((tab) => tab.sessionID)).toEqual(["d", "b", "c"])
+    expect(popClosedTab()?.sessionID).toBe("c")
+    expect(closedTabList().map((tab) => tab.sessionID)).toEqual(["d", "b"])
+    resetClosedTabHistory()
+  })
+
+  test("removeClosedTab forgets deleted sessions", () => {
+    resetClosedTabHistory()
+    trackOpenTabs(tabs)
+    trackOpenTabs(tabs.slice(0, 2))
+    removeClosedTab("c")
+    removeClosedTab("missing")
+    expect(closedTabList().map((tab) => tab.sessionID)).toEqual(["d"])
+    resetClosedTabHistory()
+  })
+
+  test("projectFolderName/defaultProjectDirectory sanitize names and build ~/Project/<name>", () => {
+    expect(projectFolderName("  Mi Proyecto  ")).toBe("Mi Proyecto")
+    expect(projectFolderName("a/b:c")).toBe("a-b-c")
+    expect(projectFolderName("..")).toBe("proyecto")
+    expect(defaultProjectDirectory("  Mi Proyecto  ")).toBe("~/Project/Mi Proyecto")
+    expect(defaultProjectDirectory("a/b:c")).toBe("~/Project/a-b-c")
+    expect(defaultProjectDirectory("..")).toBe("~/Project/proyecto")
+  })
+
+  test("errorMessage handles RPC plain objects and nested causes", () => {
+    expect(errorMessage(new Error("boom"))).toBe("boom")
+    expect(errorMessage({ type: "RPCError", message: "Ruta fuera del proyecto", data: {} })).toBe("Ruta fuera del proyecto")
+    expect(errorMessage({ data: { message: "Nested failure" } })).toBe("Nested failure")
+    expect(errorMessage(new Error("outer", { cause: new Error("inner") }))).toContain("inner")
+    expect(errorMessage(null)).toBe("")
+    expect(errorMessage({ code: 500 })).not.toBe("[object Object]")
+  })
+})
+
 describe("i18n locale resolution", () => {
   test("resolveLocale honors explicit en and es preferences", () => {
     expect(resolveLocale("en")).toBe("en")
@@ -128,6 +205,98 @@ describe("built-in prompts & compaction (English)", () => {
     expect(messages[1].content).toBe("keep recent")
     expect(messages[0].content).toContain("pruned")
     expect(messages[0].content).not.toMatch(/podad|Compactar/)
+  })
+})
+
+describe("compaction policy & proactive pruning", () => {
+  const base = () => normalizeCompaction({})
+  const model = (overrides: Record<string, any> = {}) => ({
+    limit: { context: 200_000, output: 8_192 },
+    cost: [{ input: 1, output: 2, cache: { read: 0, write: 0 } }],
+    ...overrides,
+  })
+
+  test("resolveCompactionPolicy picks profiles by model window and price", () => {
+    const balanced = resolveCompactionPolicy(base(), model())
+    expect(balanced.mode).toBe("auto")
+    expect(balanced.profile).toBe("balanced")
+    expect(balanced.strategy).toBe("economy")
+    expect(balanced.thresholdTokens).toBe(128_531)
+    expect(balanced.thresholdPercent).toBe(64)
+    expect(balanced.proactivePrune).toBe(true)
+    expect(balanced.pruneLevel).toBe("light")
+    expect(balanced.auto).toBe(true)
+    expect(balanced.minTokens).toBe(20_000)
+
+    const free = resolveCompactionPolicy(base(), model({ cost: [] }))
+    expect(free.profile).toBe("performance")
+    expect(free.proactivePrune).toBe(false)
+    expect(free.pruneLevel).toBe("off")
+    expect(free.thresholdTokens).toBe(174_435)
+
+    const expensive = resolveCompactionPolicy(base(), model({ cost: [{ input: 15, output: 30 }] }))
+    expect(expensive.profile).toBe("economy")
+    expect(expensive.strategy).toBe("micro")
+    expect(expensive.pruneLevel).toBe("aggressive")
+    expect(expensive.thresholdTokens).toBe(91_808)
+    expect(expensive.proactivePrune).toBe(true)
+
+    const tiered = resolveCompactionPolicy(
+      base(),
+      model({ cost: [{ input: 1, output: 2 }, { tier: { type: "context", size: 100_000 }, input: 2, output: 4 }] }),
+    )
+    expect(tiered.thresholdTokens).toBe(91_808)
+    expect(tiered.priceTierLimit).toBe(100_000)
+  })
+
+  test("prune/custom/manual modes and normalizeCompaction respect new fields", () => {
+    const prune = resolveCompactionPolicy({ ...base(), mode: "prune" }, model())
+    expect(prune.profile).toBe("prune")
+    expect(prune.auto).toBe(false)
+    expect(prune.thresholdTokens).toBe(0)
+    expect(prune.thresholdPercent).toBe(0)
+    expect(prune.proactivePrune).toBe(true)
+    expect(prune.pruneLevel).toBe("aggressive")
+
+    const custom = resolveCompactionPolicy(
+      { ...base(), mode: "custom", proactivePrune: false, useSmallModel: false },
+      model(),
+    )
+    expect(custom.profile).toBe("custom")
+    expect(custom.usePercentThreshold).toBe(true)
+    expect(custom.thresholdTokens).toBe(150_000)
+    expect(custom.proactivePrune).toBe(false)
+    expect(custom.pruneLevel).toBe("off")
+    expect(custom.useSmallModel).toBe(false)
+
+    const manual = resolveCompactionPolicy({ ...base(), mode: "manual" }, model())
+    expect(manual.profile).toBe("manual")
+    expect(manual.auto).toBe(false)
+    expect(manual.usePercentThreshold).toBe(true)
+    expect(manual.proactivePrune).toBe(false)
+
+    const normalized = normalizeCompaction({ mode: "bogus", proactivePrune: false, keepRecentTurns: 99 })
+    expect(normalized.mode).toBe("auto")
+    expect(normalized.proactivePrune).toBe(false)
+    expect(normalized.keepRecentTurns).toBe(12)
+  })
+
+  test("pruneProactiveMessages trims only old outputs and keeps history intact", () => {
+    const original = [
+      { role: "tool", content: "x".repeat(5_000) },
+      { role: "user", content: "recent enough" },
+      { role: "assistant", content: "a" },
+      { role: "user", content: "b" },
+      { role: "assistant", content: "c" },
+    ]
+    const cloned = clonePrunableMessages(original)
+    const saved = pruneProactiveMessages(cloned, "aggressive")
+    expect(saved).toBeGreaterThan(3_000)
+    expect(cloned[0].content.length).toBeLessThan(1_400)
+    expect(cloned[0].content).toContain("pruned")
+    expect(cloned[1].content).toBe("recent enough")
+    expect(original[0].content.length).toBe(5_000)
+    expect(original[1].content).toBe("recent enough")
   })
 })
 
@@ -289,6 +458,16 @@ describe("skill file operations (global config)", () => {
       expect(content).toContain('description: "Say \\"hi\\": now next line"')
       const fmLines = content.split("---\n")[1].trim().split("\n")
       expect(fmLines).toHaveLength(2)
+
+      // Guardado real desde el editor de skills (split absoluto → root + nombre de archivo).
+      const parts = splitAbsolutePath(created.path)
+      const updated = '---\nname: "my-skill"\n---\n\nEditada desde el editor\n'
+      await writeTextFile(parts.root, parts.name, updated)
+      const roundTrip = await readTextFile(parts.root, parts.name)
+      expect(roundTrip.content).toBe(updated)
+      expect(roundTrip.binary).toBeUndefined()
+      expect(await readFile(created.path, "utf8")).toBe(updated)
+
       await expect(
         createSkill({ root: "", scope: "global", name: "My Skill", description: "dup" }),
       ).rejects.toThrow(/already exists/)

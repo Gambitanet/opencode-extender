@@ -169,8 +169,18 @@ function safeSessionID(sessionID: string): string {
   return cleaned
 }
 
+export type PlanScope = "session" | "project"
+
+function projectPlansDir(root: string): string {
+  return join(resolve(expandHome(root || ".")), ".opencode", "plans")
+}
+
 function projectPlanPath(root: string, sessionID: string): string {
-  return join(resolve(expandHome(root || ".")), ".opencode", "plans", `${safeSessionID(sessionID)}.md`)
+  return join(projectPlansDir(root), `${safeSessionID(sessionID)}.md`)
+}
+
+function projectWidePlanPath(root: string): string {
+  return join(resolve(expandHome(root || ".")), ".opencode", "plan.md")
 }
 
 function globalPlanPath(sessionID: string): string {
@@ -186,7 +196,19 @@ export async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-export async function getPlan(root: string, sessionID: string): Promise<{ exists: boolean; content: string; path: string }> {
+export async function getPlan(
+  root: string,
+  sessionID: string,
+  scope: PlanScope = "session",
+): Promise<{ exists: boolean; content: string; path: string }> {
+  if (scope === "project") {
+    if (!root) return { exists: false, content: "", path: "" }
+    const target = projectWidePlanPath(root)
+    if (await pathExists(target)) {
+      return { exists: true, content: await readFile(target, "utf8"), path: target }
+    }
+    return { exists: false, content: "", path: target }
+  }
   const id = safeSessionID(sessionID)
   const candidates: string[] = []
   if (root) candidates.push(projectPlanPath(root, id))
@@ -200,7 +222,19 @@ export async function getPlan(root: string, sessionID: string): Promise<{ exists
   return { exists: false, content: "", path: candidates[0] ?? globalPlanPath(id) }
 }
 
-export async function savePlan(root: string, sessionID: string, content: string): Promise<{ path: string }> {
+export async function savePlan(
+  root: string,
+  sessionID: string,
+  content: string,
+  scope: PlanScope = "session",
+): Promise<{ path: string }> {
+  if (scope === "project") {
+    if (!root) throw new Error("Project plan requires a project folder")
+    const target = projectWidePlanPath(root)
+    await mkdir(dirname(target), { recursive: true })
+    await writeFile(target, content, "utf8")
+    return { path: target }
+  }
   const id = safeSessionID(sessionID)
   const target = root ? projectPlanPath(root, id) : globalPlanPath(id)
   await mkdir(dirname(target), { recursive: true })

@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin/tui"
+import { resolveCompactionPolicy } from "../compaction-policy.js"
 import { extenderClient } from "../rpc.js"
 import { createNewSession, getTerminalColumns, openModelPicker, openNativeSettings } from "./actions.js"
 import { openOnlineAgentSearch } from "./agents.js"
@@ -13,7 +14,7 @@ import { openPromptsDialog } from "./prompts.js"
 import { openExtenderSettings } from "./settings.js"
 import { Sidebar } from "./sidebar.js"
 import { DEFAULT_UI_STATE, UI_STORE_KEY, UI_TABS, resolveSidebarWidth, tabLabel, type UiState } from "./ui.js"
-import { currentSessionID, formatTokens, sessionRoot } from "./util.js"
+import { compactionModeLabel, currentSessionID, formatTokens, sessionRoot } from "./util.js"
 
 export default Plugin.define({
   id: "extender.tui",
@@ -95,12 +96,10 @@ export default Plugin.define({
       const sessionID = String(event?.data?.sessionID ?? "")
       if (!sessionID) return
       const now = Date.now()
-      if (now - (lastAutoCompact.get(sessionID) ?? 0) < 90_000) return
 
       void (async () => {
         try {
           const cfg = await rpc.compactionGet()
-          if (!cfg.auto) return
 
           const messages = context.data.session.message.list(sessionID) ?? []
           let tokens: any
@@ -133,16 +132,31 @@ export default Plugin.define({
           const limit = Number((modelMeta as any)?.limit?.context ?? 0)
           const pct = limit > 0 ? Math.round((used / limit) * 100) : 0
 
-          const hitTokens = cfg.autoTokenThreshold > 0 && used >= cfg.autoTokenThreshold
-          const hitPct = limit > 0 && pct >= cfg.autoPercentThreshold
-          if (!hitTokens && !hitPct) return
+          const policy = resolveCompactionPolicy(cfg, modelMeta as any)
+          if (!policy.auto) return
+          if (policy.minTokens > 0 && used < policy.minTokens) return
+          if (now - (lastAutoCompact.get(sessionID) ?? 0) < policy.cooldownMs) return
+
+          const hit = policy.usePercentThreshold
+            ? (policy.thresholdTokens > 0 && used >= policy.thresholdTokens) ||
+              (limit > 0 && pct >= policy.thresholdPercent)
+            : used >= policy.thresholdTokens
+          if (!hit) return
 
           lastAutoCompact.set(sessionID, Date.now())
-          await rpc.compactionPrepare({ sessionID, strategy: cfg.strategy })
+          await rpc.compactionPrepare({
+            sessionID,
+            strategy: policy.strategy,
+            pruneBeforeCompact: policy.pruneBeforeCompact,
+            keepRecentTurns: policy.keepRecentTurns,
+          })
           await context.client.session.compact({ sessionID })
+          const modeName =
+            policy.profile === "custom" ? policy.strategy : compactionModeLabel(policy.profile)
+          const cap = policy.thresholdTokens > 0 ? ` (${formatTokens(policy.thresholdTokens)})` : ""
           context.ui.toast.show({
             title: "Compact+ AUTO",
-            message: `${formatTokens(used)} tokens (${pct}%) → ${cfg.strategy}`,
+            message: `${formatTokens(used)} tokens (${pct}%) → ${modeName}${cap}`,
             variant: "info",
             duration: 5000,
           })

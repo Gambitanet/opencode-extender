@@ -1,7 +1,64 @@
 import type { Plugin } from "@opencode/plugin/tui"
+import type { CompactionMode } from "../rpc.js"
+import { t } from "./i18n.js"
 
 export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return formatError(error, new Set())
+}
+
+function formatError(error: unknown, seen: Set<unknown>): string {
+  if (error === null || error === undefined) return ""
+  if (typeof error === "string") return error
+  if (typeof error === "number" || typeof error === "boolean" || typeof error === "bigint") return String(error)
+  if (error instanceof Error) {
+    const base = error.message || error.name || "Error"
+    const cause = (error as Error & { cause?: unknown }).cause
+    if (cause !== undefined && cause !== error) {
+      const nested = formatError(cause, seen)
+      if (nested && !base.includes(nested)) return base ? `${base}: ${nested}` : nested
+    }
+    return base
+  }
+  if (typeof error === "object") {
+    if (seen.has(error)) return ""
+    seen.add(error)
+    const obj = error as Record<string, any>
+    const direct = [obj.message, obj.error, obj.reason, obj.data?.message, obj.data?.error]
+    for (const candidate of direct) {
+      if (typeof candidate === "string" && candidate.trim()) return candidate
+    }
+    const nested = [obj.cause, obj.data, obj.error, obj.details]
+    for (const candidate of nested) {
+      if (candidate && typeof candidate === "object") {
+        const message = formatError(candidate, seen)
+        if (message) return message
+      } else if (typeof candidate === "string" && candidate.trim()) {
+        return candidate
+      }
+    }
+    if (typeof obj.type === "string" && obj.type.trim()) {
+      const data = obj.data
+      if (data !== undefined) {
+        try {
+          const serialized = JSON.stringify(data)
+          if (serialized && serialized !== "{}") return `${obj.type}: ${serialized}`
+        } catch {
+          // ignorar datos no serializables
+        }
+      }
+      return obj.type
+    }
+    try {
+      const serialized = JSON.stringify(error)
+      if (serialized && serialized !== "{}") {
+        return serialized.length > 500 ? `${serialized.slice(0, 500)}…` : serialized
+      }
+    } catch {
+      // ignorar referencias circulares
+    }
+    return typeof obj.name === "string" && obj.name.trim() ? obj.name : "Unknown error"
+  }
+  return String(error)
 }
 
 /**
@@ -129,6 +186,27 @@ export function formatCost(usd: number): string {
   if (!Number.isFinite(usd) || usd <= 0) return "$0.00"
   if (usd < 0.01) return `$${usd.toFixed(4)}`
   return `$${usd.toFixed(2)}`
+}
+
+export function compactionModeLabel(mode: CompactionMode | string): string {
+  switch (mode) {
+    case "auto":
+      return t("Automatic (by model)", "Automático (según modelo)")
+    case "economy":
+      return t("Economy", "Economía")
+    case "balanced":
+      return t("Balanced", "Equilibrado")
+    case "performance":
+      return t("Max performance", "Máximo rendimiento")
+    case "prune":
+      return t("Prune only", "Solo poda")
+    case "manual":
+      return t("Manual (Alt+C)", "Manual (Alt+C)")
+    case "custom":
+      return t("Custom", "Personalizado")
+    default:
+      return String(mode)
+  }
 }
 
 export function fileIcon(name: string, type: "file" | "directory"): string {

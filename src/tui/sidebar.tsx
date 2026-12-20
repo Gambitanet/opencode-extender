@@ -17,7 +17,7 @@ import { GitTab } from "./git.js"
 import { openOnlineMcpSearch, openOnlineSkillSearch } from "./hub-dialog.js"
 import { setActiveLanguagePref, tr } from "./i18n.js"
 import { McpTab } from "./mcp.js"
-import { openPlanPopup } from "./plan.js"
+import { openPlanPopup, openProjectPlanPopup } from "./plan.js"
 import { RuntimeTab } from "./runtime.js"
 import { SessionsTab } from "./sessions.js"
 import { openExtenderSettings } from "./settings.js"
@@ -35,6 +35,7 @@ import {
   type TabID,
   type UiState,
 } from "./ui.js"
+import { trackOpenTabs } from "./tabs.js"
 import { currentSessionID, deferAction, sessionRoot } from "./util.js"
 
 export function Sidebar(props: {
@@ -84,6 +85,12 @@ export function Sidebar(props: {
   )
   const activeSessionID = createMemo(() => currentSessionID(ctx) ?? props.sessionID)
   const root = createMemo(() => sessionRoot(ctx, activeSessionID()))
+
+  // Mantiene el historial de pestañas cerradas (incluidas las cerradas desde la barra nativa).
+  createEffect(() => {
+    if (!ctx.ui.tabs.enabled()) return
+    trackOpenTabs(ctx.ui.tabs.list())
+  })
   const hubLimit = () => prefs.hubLimit ?? DEFAULT_UI_STATE.hubLimit
 
   const applySidebarWidth = () => {
@@ -384,6 +391,10 @@ export function Sidebar(props: {
     void openPlanPopup(ctx, props.rpc, sessionID, sessionRoot(ctx, sessionID))
   }
 
+  const openProjectPlan = (directory: string, label: string) => {
+    void openProjectPlanPopup(ctx, props.rpc, directory, label)
+  }
+
   return (
     <box
       ref={(el: Renderable) => (rootBox = el)}
@@ -551,6 +562,7 @@ export function Sidebar(props: {
             root={root()}
             query={query()}
             onOpenPlan={openPlan}
+            onOpenProjectPlan={openProjectPlan}
             nav={nav}
             language={prefs.language}
           />

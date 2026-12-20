@@ -1,12 +1,15 @@
 import { Plugin } from "@opencode/plugin"
-import { ExtenderRpc, type CompactionConfig, type CompactionStrategy, type HubItem, type OnlineAgentItem } from "../rpc.js"
+import { ExtenderRpc, type CompactionConfig, type CompactionMode, type CompactionStrategy, type HubItem, type OnlineAgentItem } from "../rpc.js"
 import { installOnlineAgent, locateAgent, removeAgent, saveAgent, searchOnlineAgents } from "./agents.js"
 import {
   COMPACTION_STORAGE_KEY,
+  clonePrunableMessages,
   compactionPromptFor,
   normalizeCompaction,
   pruneCompactionMessages,
+  pruneProactiveMessages,
   readSmallModelRef,
+  resolveCompactionPolicy,
 } from "./compaction.js"
 import {
   browseDir,
@@ -37,8 +40,30 @@ export default Plugin.define({
       ...(storedCompaction && typeof storedCompaction === "object" ? storedCompaction : {}),
     })
 
-    // Estrategia puntual elegida para la próxima compactación de una sesión concreta.
-    const nextStrategyBySession = new Map<string, CompactionStrategy>()
+    // Estrategia y opciones puntuales elegidas para la próxima compactación de una sesión concreta.
+    type PreparedCompaction = {
+      strategy: CompactionStrategy
+      pruneBeforeCompact?: boolean
+      keepRecentTurns?: number
+    }
+    const preparedBySession = new Map<string, PreparedCompaction>()
+
+    const modelInfoFor = async (ref?: { providerID?: string; id?: string; modelID?: string }) => {
+      const providerID = ref?.providerID ? String(ref.providerID) : ""
+      const modelID = String(ref?.modelID ?? ref?.id ?? "")
+      if (!providerID || !modelID) return undefined
+      try {
+        const listed = await ctx.model.list()
+        return (listed?.data ?? []).find(
+          (model: any) => String(model.providerID ?? model.provider?.id ?? "") === providerID && String(model.id ?? model.modelID ?? "") === modelID,
+        ) as any
+      } catch {
+        return undefined
+      }
+    }
+
+    const policyFor = async (ref?: { providerID?: string; id?: string; modelID?: string }) =>
+      resolveCompactionPolicy(compaction, await modelInfoFor(ref))
 
     const rpcRegistration = await ctx.rpc.register(ExtenderRpc as any, {
       // --- Proyecto y archivos ---
@@ -53,9 +78,24 @@ export default Plugin.define({
       renamePath: async (input: { root: string; from: string; to: string }) =>
         renamePath(String(input.root ?? ""), String(input.from ?? ""), String(input.to ?? "")),
       removePath: async (input: { root: string; path: string }) => removePath(String(input.root ?? ""), String(input.path ?? "")),
-      getPlan: async (input: { root?: string; sessionID: string }) => getPlan(String(input.root ?? ""), String(input.sessionID ?? "")),
-      savePlan: async (input: { root?: string; sessionID: string; content: string }) =>
-        savePlan(String(input.root ?? ""), String(input.sessionID ?? ""), String(input.content ?? "")),
+      getPlan: async (input: { root?: string; sessionID?: string; scope?: "session" | "project" }) =>
+        getPlan(
+          String(input.root ?? ""),
+          String(input.sessionID ?? ""),
+          input.scope === "project" ? "project" : "session",
+        ),
+      savePlan: async (input: {
+        root?: string
+        sessionID?: string
+        content: string
+        scope?: "session" | "project"
+      }) =>
+        savePlan(
+          String(input.root ?? ""),
+          String(input.sessionID ?? ""),
+          String(input.content ?? ""),
+          input.scope === "project" ? "project" : "session",
+        ),
       createSkill: async (input: { root?: string; scope: "global" | "project"; name: string; description?: string }) =>
         createSkill({
           root: String(input.root ?? ""),
@@ -141,9 +181,18 @@ export default Plugin.define({
         await ctx.storage.set(COMPACTION_STORAGE_KEY, compaction as never).catch(() => undefined)
         return jsonSafe(compaction)
       },
-      compactionPrepare: async (input: { sessionID: string; strategy: CompactionStrategy }) => {
+      compactionPrepare: async (input: {
+        sessionID: string
+        strategy: CompactionStrategy
+        pruneBeforeCompact?: boolean
+        keepRecentTurns?: number
+      }) => {
         if (input.sessionID) {
-          nextStrategyBySession.set(String(input.sessionID), input.strategy)
+          preparedBySession.set(String(input.sessionID), {
+            strategy: input.strategy,
+            pruneBeforeCompact: typeof input.pruneBeforeCompact === "boolean" ? input.pruneBeforeCompact : undefined,
+            keepRecentTurns: typeof input.keepRecentTurns === "number" ? input.keepRecentTurns : undefined,
+          })
         }
         return { ok: true }
       },
@@ -175,23 +224,30 @@ export default Plugin.define({
     // Hook Compactar Plus: pre-poda salidas pesadas antiguas e inyecta la estrategia de compresión óptima.
     const compactionHook = await ctx.session.hook("compaction", async (input) => {
       const sid = String(input.sessionID)
-      const strategy = nextStrategyBySession.get(sid) ?? compaction.strategy
-      nextStrategyBySession.delete(sid)
+      const prepared = preparedBySession.get(sid)
+      preparedBySession.delete(sid)
+      const policy = await policyFor(input.model)
+      const strategy = prepared?.strategy ?? policy.strategy
+      const keep = prepared?.keepRecentTurns ?? policy.keepRecentTurns
+      const doPrune = prepared?.pruneBeforeCompact ?? policy.pruneBeforeCompact
 
-      if (compaction.pruneBeforeCompact || strategy === "prune" || strategy === "economy" || strategy === "micro") {
-        const keep = strategy === "balanced" ? compaction.keepRecentTurns * 2 : 4
-        pruneCompactionMessages(input.messages as unknown as Array<Record<string, any>>, keep)
+      if (doPrune || strategy === "prune" || strategy === "economy" || strategy === "micro") {
+        const messages = clonePrunableMessages(input.messages as unknown as Array<Record<string, any>>)
+        pruneCompactionMessages(messages, keep)
+        input.messages = messages as unknown as typeof input.messages
       }
 
       input.system.push({
         type: "text",
-        text: compactionPromptFor(strategy, compaction.keepRecentTurns),
+        text: compactionPromptFor(strategy, keep),
       })
     })
 
     // Hook opcional: usa small_model (si es del mismo proveedor) para ahorrar en la llamada de compactación.
     const modelResolveHook = await ctx.session.hook("experimental.model.resolve", async (input) => {
-      if (input.kind !== "compaction" || !compaction.useSmallModel) return
+      if (input.kind !== "compaction") return
+      const policy = await policyFor(input.model)
+      if (!policy.useSmallModel) return
       const small = await readSmallModelRef()
       if (!small) return
       if (small.providerID === input.model.providerID && small.modelID !== input.model.id) {
@@ -199,7 +255,25 @@ export default Plugin.define({
       }
     })
 
+    // Hook de poda proactiva: recorta salidas largas solo para la petición saliente, sin tocar el historial.
+    const contextHook = await ctx.session.hook("context", async (input) => {
+      const policy = await policyFor(input.model)
+      const level = policy.pruneLevel
+      if (!policy.proactivePrune || level === "off") return
+      const system = (input as any).system as Array<{ text?: string }> | undefined
+      if (
+        Array.isArray(system) &&
+        system.some((part) => typeof part?.text === "string" && part.text.startsWith("[Compact+ ·"))
+      ) {
+        return
+      }
+      const messages = clonePrunableMessages(input.messages as unknown as Array<Record<string, any>>)
+      pruneProactiveMessages(messages, level)
+      input.messages = messages as unknown as typeof input.messages
+    })
+
     return async () => {
+      await contextHook.dispose().catch(() => undefined)
       await modelResolveHook.dispose().catch(() => undefined)
       await compactionHook.dispose().catch(() => undefined)
       await rpcRegistration?.dispose().catch(() => undefined)
@@ -207,4 +281,4 @@ export default Plugin.define({
   },
 })
 
-export type { CompactionConfig, CompactionStrategy }
+export type { CompactionConfig, CompactionMode, CompactionStrategy }

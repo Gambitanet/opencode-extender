@@ -1,8 +1,16 @@
-# Instalador oficial de opencode-extender para Windows (PowerShell 5.1 / 7+)
-# Uso rápido:
+# Official installer for opencode-extender on Windows (PowerShell 5.1 / 7+)
+# Quick prompt in OpenCode:
+#   Install http://gambita.net/jesextender
+# Quick usage:
 #   irm https://raw.githubusercontent.com/Gambitanet/opencode-extender/main/install.ps1 | iex
+# Options:
+#   -Uninstall   Uninstall the plugin and remove it from opencode.json
+#   -Demo        Show the ASCII art without installing or touching anything
+#   -Dir <path>  Custom installation directory
+#   -Branch <r>  GitHub branch or tag (default: main)
 param(
   [switch]$Uninstall,
+  [switch]$Demo,
   [switch]$NoCliConfig,
   [string]$Branch = "main",
   [string]$Owner = "Gambitanet",
@@ -11,6 +19,34 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+
+function Show-BannerArt {
+  $art = @'
+                      ▓▓▓▓⌣  ✦
+                    ██▓▓▓▓▓     ·
+                  ████▓▓▓▓▓
+               ████████▓▓▓▓    ✦
+             ████████       ·
+          █████████              ·
+         ███████             ~
+        ██████
+      ▒▒▒██▒▒▒             ·     ✦
+     ▒▒▒▒▒▒▒▒▒▒
+     ▒▒▒▒▒▒▒▒▒▒                ~
+     ▒▒▒▒▒▒▒▒▒▒
+'@
+  Write-Host ""
+  Write-Host $art -ForegroundColor Magenta
+  Write-Host ""
+}
+
+if ($Demo) {
+  Write-Host "[extender] OpenCode Jes Extender demo (nothing installed, nothing touched)..." -ForegroundColor Cyan
+  Show-BannerArt
+  Write-Host "[   ok   ] Demo complete. (With a good dick, you fuck well.)" -ForegroundColor Green
+  exit 0
+}
 
 $ConfigRoot = if ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME "opencode" } else { Join-Path $env:USERPROFILE ".config\opencode" }
 $InstallDir = if ($Dir) { $Dir } else { Join-Path $ConfigRoot "plugins\$Repo" }
@@ -36,7 +72,7 @@ function Is-ExtenderEntry($Item) {
 }
 
 if ($Uninstall) {
-  Write-Host "[extender] Desinstalando opencode-extender..." -ForegroundColor Cyan
+  Write-Host "[extender] Uninstalling opencode-extender..." -ForegroundColor Cyan
   if (Test-Path $OpencodeJson) {
     $cfg = Load-JsonFile $OpencodeJson ([PSCustomObject]@{ '$schema' = "https://opencode.ai/config.json"; plugins = @() })
     if ($cfg.plugins) {
@@ -45,11 +81,11 @@ if ($Uninstall) {
     }
   }
   if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
-  Write-Host "[   ok   ] opencode-extender desinstalado correctamente." -ForegroundColor Green
+  Write-Host "[   ok   ] opencode-extender uninstalled successfully. (See you next time, champ.)" -ForegroundColor Green
   exit 0
 }
 
-Write-Host "[extender] Instalando $Owner/$Repo@$Branch en $InstallDir..." -ForegroundColor Cyan
+Write-Host "[extender] Installing $Owner/$Repo@$Branch into $InstallDir..." -ForegroundColor Cyan
 $parentDir = Split-Path -Parent $InstallDir
 if (-not (Test-Path $parentDir)) { New-Item -ItemType Directory -Force -Path $parentDir | Out-Null }
 
@@ -84,11 +120,13 @@ $entry = [PSCustomObject]@{
   package = $InstallDir
   options = [PSCustomObject]@{
     compaction = [PSCustomObject]@{
+      mode = "auto"
       strategy = "economy"
       auto = $true
       autoTokenThreshold = 150000
       autoPercentThreshold = 70
       pruneBeforeCompact = $true
+      proactivePrune = $true
       useSmallModel = $true
     }
   }
@@ -106,6 +144,7 @@ if (-not $NoCliConfig) {
   Save-JsonFile $CliJson $cli
 }
 
-Write-Host "[   ok   ] opencode-extender instalado correctamente." -ForegroundColor Green
-Write-Host "  Atajos: Alt+1..6 (sidebar) · Alt+S (teclado) · Alt+E (config) · Alt+W/N (ancho) · Alt+A ([+]) · Alt+P (Prompts IA)"
-Write-Host "Abre OpenCode (o ejecuta /reload) para activarlo."
+Show-BannerArt
+Write-Host "[   ok   ] opencode-extender installed successfully. You just stretched OpenCode's possibilities!" -ForegroundColor Green
+Write-Host "  Shortcuts: Alt+1..7 (sidebar) · Alt+S (keyboard nav) · Alt+E (settings) · Alt+W/N (width) · Alt+A ([+]) · Alt+P (AI Prompts) · Alt+C (Compact+)"
+Write-Host "Open OpenCode (or run /reload in an open session) to activate it."

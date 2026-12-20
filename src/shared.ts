@@ -63,6 +63,19 @@ export function applySkillFrontmatterName(content: string, name: string, fallbac
   return `---\nname: ${yamlString(slug)}\ndescription: ${desc}\n---\n\n${body || `# ${slug}\n`}\n`
 }
 
+/** Nombre de carpeta seguro para un proyecto nuevo (evita separadores y caracteres problemáticos). */
+export function projectFolderName(name: string): string {
+  return name
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .replace(/^[.\s]+|[.\s]+$/g, "") || "proyecto"
+}
+
+/** Ruta por defecto para un proyecto nuevo a partir de su nombre: ~/Project/<nombre limpio>. */
+export function defaultProjectDirectory(name: string): string {
+  return `~/Project/${projectFolderName(name)}`
+}
+
 /**
  * Divide una ruta absoluta local (POSIX o Windows) en `root` + `name` para usar con
  * `rpc.readFile/writeFile` sin depender de `node:path` en el bundle de la TUI.

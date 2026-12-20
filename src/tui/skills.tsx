@@ -117,12 +117,16 @@ export function SkillsTab(props: {
     if (!scope) return
 
     const id = String(skill.id ?? skill.name ?? "skill")
+    const description = String(skill.description ?? "")
+    const initial = applySkillFrontmatterName(buildBuiltinSkillMarkdown(skill), id, description)
     openEditor(ctx, {
       title: `Skill (${scope}) · ${id}`,
-      initial: buildBuiltinSkillMarkdown(skill),
+      initial,
       hint: L("Ctrl+S saves local SKILL.md · Esc close", "Ctrl+S guarda SKILL.md local · Esc cerrar"),
       onSave: async (content) => {
-        const res = await props.rpc.saveSkillOverride({ root: props.root, scope, name: id, content })
+        // El nombre del frontmatter debe coincidir con el slug del directorio para que OpenCode cargue el override.
+        const normalized = applySkillFrontmatterName(content, id, description)
+        const res = await props.rpc.saveSkillOverride({ root: props.root, scope, name: id, content: normalized })
         sync()
         ctx.ui.toast.show({ title: L("Skill saved", "Skill guardada"), message: res.path, variant: "success" })
         return L("Saved ✓", "Guardada ✓")

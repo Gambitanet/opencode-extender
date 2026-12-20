@@ -2,6 +2,7 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { MouseButton } from "@opentui/core"
 import { For, Show, createEffect, createMemo, createSignal, onMount } from "solid-js"
 import type { ExtenderClient } from "../rpc.js"
+import { openNativeMcpPanel } from "./actions.js"
 import { ActionButton, EmptyState } from "./components.js"
 import { ContextMenu, type MenuEntry } from "./context-menu.js"
 import { openManualMcpDialog, openOnlineMcpSearch } from "./hub-dialog.js"
@@ -22,6 +23,12 @@ function statusOf(server: any): string {
   if (typeof value === "string") return value
   if (value && typeof value === "object" && typeof value.status === "string") return value.status
   return "unknown"
+}
+
+function errorOf(server: any): string {
+  const value = server?.status
+  if (value && typeof value === "object" && typeof value.error === "string") return value.error
+  return typeof server?.error === "string" ? server.error : ""
 }
 
 function statusLabel(raw: string): string {
@@ -68,12 +75,21 @@ export function McpTab(props: {
     })
   })
 
+  const activateServer = (server: any) => {
+    const st = statusOf(server)
+    if (st === "failed" || st === "needs_auth") {
+      openMcpsPanel(server)
+      return
+    }
+    void toggle(server)
+  }
+
   createEffect(() => {
     const list = servers()
     props.nav?.setCount(list.length)
     props.nav?.registerActivate((idx) => {
       const target = list[idx]
-      if (target) void toggle(target)
+      if (target) activateServer(target)
     })
   })
 
@@ -124,9 +140,27 @@ export function McpTab(props: {
     return c.muted
   }
 
+  const openMcpsPanel = (server: any) => {
+    if (openNativeMcpPanel(ctx)) return
+    const name = String(server.name ?? "MCP")
+    const detail = errorOf(server)
+    void ctx.ui.dialog.alert({
+      title: L(`MCP ${name} · error`, `MCP ${name} · error`),
+      message:
+        `${detail || L("The MCP server could not connect.", "No se pudo conectar el servidor MCP.")}\n\n` +
+        L(
+          "Run /mcps in the prompt to open the MCP panel and review it.",
+          "Ejecuta /mcps en el prompt para abrir el panel de MCP y revisarlo.",
+        ),
+    })
+  }
+
   const actionsFor = (server: any): MenuEntry[] => {
     const st = statusOf(server)
     return [
+      ...(st === "failed" || st === "needs_auth"
+        ? [{ label: L("Open /mcps panel", "Abrir panel /mcps"), run: () => openMcpsPanel(server) }]
+        : []),
       { label: st === "connected" ? L("Disconnect", "Desconectar") : L("Connect", "Conectar"), run: () => void toggle(server) },
       { label: L("Remove from config…", "Eliminar de configuración…"), danger: true, run: () => void removeServer(server) },
     ]
@@ -224,7 +258,7 @@ export function McpTab(props: {
                   if (event.button !== MouseButton.LEFT) return
                   event.preventDefault()
                   event.stopPropagation()
-                  void toggle(server)
+                  activateServer(server)
                 }}
               >
                 <text fg={iconColor(status())} wrapMode="none" flexShrink={0}>
@@ -245,7 +279,7 @@ export function McpTab(props: {
       <Show when={servers().length > 0}>
         <box paddingLeft={1}>
           <text fg={c.faint} wrapMode="none" truncate>
-            {L("click: connect/disconnect · right-click: options", "clic: conectar · clic der.: opciones")}
+            {L("click: connect/open error · right-click: options", "clic: conectar/abrir error · clic der.: opciones")}
           </text>
         </box>
       </Show>

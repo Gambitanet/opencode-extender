@@ -26,6 +26,39 @@ async function planFromMessages(ctx: Plugin.Context, sessionID: string): Promise
   return ""
 }
 
+function showEditor(
+  ctx: Plugin.Context,
+  rpc: TuiPlusClient,
+  options: {
+    root: string
+    scope: "session" | "project"
+    sessionID?: string
+    title: string
+    initial: string
+    exists: boolean
+  },
+): void {
+  openEditor(ctx, {
+    title: `Plan · ${options.title}`,
+    initial: options.initial,
+    hint: options.exists
+      ? t("Ctrl+S save · Esc close", "Ctrl+S guardar · Esc cerrar")
+      : t(
+          "No saved plan: write or edit and press Ctrl+S",
+          "Sin plan guardado: escribe o edita y pulsa Ctrl+S",
+        ),
+    onSave: async (value) => {
+      await rpc.savePlan({
+        root: options.root,
+        sessionID: options.sessionID ?? "",
+        content: value,
+        scope: options.scope,
+      })
+      return t("Plan saved ✓", "Plan guardado ✓")
+    },
+  })
+}
+
 export async function openPlanPopup(
   ctx: Plugin.Context,
   rpc: TuiPlusClient,
@@ -36,7 +69,7 @@ export async function openPlanPopup(
   let content = ""
   let exists = false
   try {
-    const plan = await rpc.getPlan({ root, sessionID })
+    const plan = await rpc.getPlan({ root, sessionID, scope: "session" })
     content = plan.content
     exists = plan.exists
   } catch {
@@ -46,18 +79,45 @@ export async function openPlanPopup(
     const derived = await planFromMessages(ctx, sessionID)
     if (derived) content = derived
   }
-  openEditor(ctx, {
-    title: `Plan · ${title}`,
+  showEditor(ctx, rpc, {
+    root,
+    scope: "session",
+    sessionID,
+    title,
     initial: content,
-    hint: exists
-      ? t("Ctrl+S save · Esc close", "Ctrl+S guardar · Esc cerrar")
-      : t(
-          "No saved plan: write or edit and press Ctrl+S",
-          "Sin plan guardado: escribe o edita y pulsa Ctrl+S",
-        ),
-    onSave: async (value) => {
-      await rpc.savePlan({ root, sessionID, content: value })
-      return t("Plan saved ✓", "Plan guardado ✓")
-    },
+    exists,
+  })
+}
+
+export async function openProjectPlanPopup(
+  ctx: Plugin.Context,
+  rpc: TuiPlusClient,
+  root: string,
+  projectName?: string,
+): Promise<void> {
+  if (!root) {
+    ctx.ui.toast.show({
+      title: t("Project plan", "Plan del proyecto"),
+      message: t("This project has no folder associated", "Este proyecto no tiene carpeta asociada"),
+      variant: "warning",
+    })
+    return
+  }
+  const title = shortText(projectName, t("Project", "Proyecto"))
+  let content = ""
+  let exists = false
+  try {
+    const plan = await rpc.getPlan({ root, scope: "project" })
+    content = plan.content
+    exists = plan.exists
+  } catch {
+    // sin plan guardado
+  }
+  showEditor(ctx, rpc, {
+    root,
+    scope: "project",
+    title: `${t("Project", "Proyecto")} · ${title}`,
+    initial: content,
+    exists,
   })
 }

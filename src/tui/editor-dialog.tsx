@@ -5,6 +5,7 @@ import { createSignal, onMount } from "solid-js"
 import { ActionButton } from "./components.js"
 import { t } from "./i18n.js"
 import { palette } from "./ui.js"
+import { errorMessage } from "./util.js"
 
 export interface EditorOptions {
   title: string
@@ -37,7 +38,7 @@ export function openEditor(ctx: Plugin.Context, options: EditorOptions): void {
           setStatus(typeof result === "string" ? result : t("Saved ✓", "Guardado ✓"))
         }
       } catch (error) {
-        setStatus(`Error: ${error instanceof Error ? error.message : String(error)}`)
+        setStatus(`Error: ${errorMessage(error)}`)
       } finally {
         setBusy(false)
       }

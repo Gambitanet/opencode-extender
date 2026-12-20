@@ -9,6 +9,7 @@ import { deferAction } from "./util.js"
 export interface MenuEntry {
   label: string
   danger?: boolean
+  disabled?: boolean
   run: () => void
 }
 
@@ -23,7 +24,7 @@ export function ContextMenu(props: {
 }) {
   const c = palette(props.context.theme)
   const dimensions = useTerminalDimensions()
-  const [index, setIndex] = createSignal(0)
+  const [index, setIndex] = createSignal(Math.max(0, props.items.findIndex((item) => !item.disabled)))
   const [armedIndex, setArmedIndex] = createSignal<number | undefined>(undefined)
 
   const width = () =>
@@ -33,8 +34,22 @@ export function ContextMenu(props: {
   const top = () => Math.max(1, Math.min(props.y, dimensions().height - height() - 1))
 
   const run = (entry: MenuEntry | undefined) => {
+    if (!entry || entry.disabled) return
     props.onClose()
-    if (entry) deferAction(entry.run, 24)
+    deferAction(entry.run, 24)
+  }
+
+  const moveIndex = (delta: number) => {
+    const total = props.items.length
+    if (total === 0) return
+    let next = index()
+    for (let step = 0; step < total; step++) {
+      next = (next + delta + total) % total
+      if (!props.items[next]?.disabled) {
+        setIndex(next)
+        return
+      }
+    }
   }
 
   onCleanup(props.context.keymap.mode.push("menu"))
@@ -42,12 +57,17 @@ export function ContextMenu(props: {
     mode: "menu",
     commands: [
       { bind: "escape,ctrl+c", title: t("Close menu", "Cerrar menú"), group: "Extender", run: props.onClose },
-      { bind: "up,k", title: t("Previous action", "Acción anterior"), group: "Extender", run: () => setIndex((i) => Math.max(0, i - 1)) },
+      {
+        bind: "up,k",
+        title: t("Previous action", "Acción anterior"),
+        group: "Extender",
+        run: () => moveIndex(-1),
+      },
       {
         bind: "down,j",
         title: t("Next action", "Acción siguiente"),
         group: "Extender",
-        run: () => setIndex((i) => Math.min(props.items.length - 1, i + 1)),
+        run: () => moveIndex(1),
       },
       { bind: "return", title: t("Run action", "Ejecutar acción"), group: "Extender", run: () => run(props.items[index()]) },
     ],
@@ -101,23 +121,25 @@ export function ContextMenu(props: {
                 height={1}
                 paddingLeft={1}
                 paddingRight={1}
-                backgroundColor={i() === index() ? c.bgActive : undefined}
-                onMouseOver={() => setIndex(i())}
+                backgroundColor={i() === index() && !entry.disabled ? c.bgActive : undefined}
+                onMouseOver={() => {
+                  if (!entry.disabled) setIndex(i())
+                }}
                 onMouseDown={(event) => {
                   event.preventDefault()
                   event.stopPropagation()
-                  if (event.button === MouseButton.LEFT) setArmedIndex(i())
+                  if (event.button === MouseButton.LEFT && !entry.disabled) setArmedIndex(i())
                 }}
                 onMouseUp={(event) => {
                   event.preventDefault()
                   event.stopPropagation()
                   const armed = armedIndex()
                   setArmedIndex(undefined)
-                  if (event.button === MouseButton.LEFT && armed === i()) run(entry)
+                  if (event.button === MouseButton.LEFT && armed === i() && !entry.disabled) run(entry)
                   if (event.button === MouseButton.RIGHT) props.onClose()
                 }}
               >
-                <text fg={entry.danger ? c.error : c.text} wrapMode="none" truncate>
+                <text fg={entry.disabled ? c.muted : entry.danger ? c.error : c.text} wrapMode="none" truncate>
                   {entry.label}
                 </text>
               </box>

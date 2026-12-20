@@ -11,13 +11,16 @@ const bool = { type: "boolean" as const }
 const anyObj = { type: "object" as const, additionalProperties: true }
 
 export type CompactionStrategy = "economy" | "balanced" | "prune" | "micro"
+export type CompactionMode = "auto" | "economy" | "balanced" | "performance" | "prune" | "manual" | "custom"
 
 export interface CompactionConfig {
+  mode: CompactionMode
   strategy: CompactionStrategy
   auto: boolean
   autoTokenThreshold: number
   autoPercentThreshold: number
   pruneBeforeCompact: boolean
+  proactivePrune: boolean
   useSmallModel: boolean
   keepRecentTurns: number
 }
@@ -147,9 +150,15 @@ export const ExtenderRpc = {
     makeDir: { input: object({ root: text, path: text }, ["root", "path"]), output: anyObj },
     renamePath: { input: object({ root: text, from: text, to: text }, ["root", "from", "to"]), output: anyObj },
     removePath: { input: object({ root: text, path: text }, ["root", "path"]), output: anyObj },
-    getPlan: { input: object({ root: text, sessionID: text }, ["sessionID"]), output: anyObj },
+    getPlan: {
+      input: object({ root: text, sessionID: text, scope: { type: "string", enum: ["session", "project"] } }),
+      output: anyObj,
+    },
     savePlan: {
-      input: object({ root: text, sessionID: text, content: text }, ["sessionID", "content"]),
+      input: object(
+        { root: text, sessionID: text, content: text, scope: { type: "string", enum: ["session", "project"] } },
+        ["content"],
+      ),
       output: anyObj,
     },
     createSkill: {
@@ -247,11 +256,13 @@ export const ExtenderRpc = {
     compactionGet: { input: object({}), output: anyObj },
     compactionSet: {
       input: object({
+        mode: { type: "string", enum: ["auto", "economy", "balanced", "performance", "prune", "manual", "custom"] },
         strategy: { type: "string", enum: ["economy", "balanced", "prune", "micro"] },
         auto: bool,
         autoTokenThreshold: number,
         autoPercentThreshold: number,
         pruneBeforeCompact: bool,
+        proactivePrune: bool,
         useSmallModel: bool,
         keepRecentTurns: number,
       }),
@@ -262,6 +273,8 @@ export const ExtenderRpc = {
         {
           sessionID: text,
           strategy: { type: "string", enum: ["economy", "balanced", "prune", "micro"] },
+          pruneBeforeCompact: bool,
+          keepRecentTurns: number,
         },
         ["sessionID", "strategy"],
       ),
@@ -296,8 +309,13 @@ export interface ExtenderClient {
   makeDir(input: { root: string; path: string }): Promise<{ path: string }>
   renamePath(input: { root: string; from: string; to: string }): Promise<{ path: string }>
   removePath(input: { root: string; path: string }): Promise<{ ok: boolean }>
-  getPlan(input: { root: string; sessionID: string }): Promise<PlanResult>
-  savePlan(input: { root: string; sessionID: string; content: string }): Promise<{ path: string }>
+  getPlan(input: { root: string; sessionID?: string; scope?: "session" | "project" }): Promise<PlanResult>
+  savePlan(input: {
+    root: string
+    sessionID?: string
+    content: string
+    scope?: "session" | "project"
+  }): Promise<{ path: string }>
   createSkill(input: {
     root: string
     scope: "global" | "project"
@@ -359,7 +377,12 @@ export interface ExtenderClient {
 
   compactionGet(): Promise<CompactionConfig>
   compactionSet(input: Partial<CompactionConfig>): Promise<CompactionConfig>
-  compactionPrepare(input: { sessionID: string; strategy: CompactionStrategy }): Promise<{ ok: boolean }>
+  compactionPrepare(input: {
+    sessionID: string
+    strategy: CompactionStrategy
+    pruneBeforeCompact?: boolean
+    keepRecentTurns?: number
+  }): Promise<{ ok: boolean }>
 
   promptsList(): Promise<{ prompts: PromptTemplate[] }>
   promptsSave(input: { id?: string; title: string; category?: string; content: string }): Promise<{ prompt: PromptTemplate; prompts: PromptTemplate[] }>
@@ -389,8 +412,19 @@ export function extenderClient(client: any): ExtenderClient {
     makeDir: (input) => call("makeDir", input),
     renamePath: (input) => call("renamePath", input),
     removePath: (input) => call("removePath", input),
-    getPlan: (input) => call("getPlan", { root: input.root ?? "", sessionID: input.sessionID }),
-    savePlan: (input) => call("savePlan", { root: input.root ?? "", sessionID: input.sessionID, content: input.content }),
+    getPlan: (input) =>
+      call("getPlan", {
+        root: input.root ?? "",
+        sessionID: input.sessionID ?? "",
+        scope: input.scope ?? "session",
+      }),
+    savePlan: (input) =>
+      call("savePlan", {
+        root: input.root ?? "",
+        sessionID: input.sessionID ?? "",
+        content: input.content,
+        scope: input.scope ?? "session",
+      }),
     createSkill: (input) =>
       call("createSkill", {
         root: input.root ?? "",

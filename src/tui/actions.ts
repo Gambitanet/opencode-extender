@@ -24,6 +24,13 @@ export function openNativeSettings(ctx: Plugin.Context, lang?: UiLanguagePref): 
   })
 }
 
+/** Abre el panel nativo de MCP (`/mcps`) si el binario expone el comando `mcp.list`. */
+export function openNativeMcpPanel(ctx: Plugin.Context): boolean {
+  if (!hasKeymapCommand(ctx, "mcp.list")) return false
+  ctx.keymap.dispatch("mcp.list")
+  return true
+}
+
 export async function openModelPicker(
   ctx: Plugin.Context,
   sessionID: string,

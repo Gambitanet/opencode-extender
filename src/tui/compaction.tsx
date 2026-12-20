@@ -1,7 +1,18 @@
 import type { Plugin } from "@opencode/plugin/tui"
-import type { CompactionConfig, CompactionStrategy, TuiPlusClient } from "../rpc.js"
+import { resolveCompactionPolicy, type ResolvedCompactionPolicy } from "../compaction-policy.js"
+import type { CompactionConfig, CompactionMode, CompactionStrategy, ExtenderClient } from "../rpc.js"
 import { t } from "./i18n.js"
-import { errorMessage, formatTokens } from "./util.js"
+import { compactionModeLabel, errorMessage, formatTokens, sessionRoot } from "./util.js"
+
+const MODES: readonly CompactionMode[] = [
+  "auto",
+  "economy",
+  "balanced",
+  "performance",
+  "prune",
+  "manual",
+  "custom",
+]
 
 function strategyLabel(strategy: CompactionStrategy): string {
   if (strategy === "economy") return t("Max savings (~8% ctx · recommended)", "Ahorro máximo (~8% ctx · recomendado)")
@@ -10,10 +21,50 @@ function strategyLabel(strategy: CompactionStrategy): string {
   return t("Extreme micro-summary (~4% ctx)", "Micro-resumen extremo (~4% ctx)")
 }
 
-/** Compact+ menu: run compaction with the chosen strategy or configure Auto mode. */
+function modeDescription(mode: CompactionMode): string {
+  if (mode === "auto") {
+    return t(
+      "Picks Economy, Balanced, or Max performance from the model's context window and price",
+      "Elige Economía, Equilibrado o Máximo rendimiento según la ventana y el precio del modelo",
+    )
+  }
+  if (mode === "economy") {
+    return t(
+      "Max savings: aggressive pruning + micro-summary around 55% of usable context",
+      "Ahorro máximo: poda agresiva + micro-resumen en torno al 55% del contexto útil",
+    )
+  }
+  if (mode === "balanced") {
+    return t(
+      "Balanced: light pruning + summary around 70% of usable context",
+      "Equilibrado: poda ligera + resumen en torno al 70% del contexto útil",
+    )
+  }
+  if (mode === "performance") {
+    return t(
+      "Max performance: no pruning, summarizes late (~90% of usable context)",
+      "Máximo rendimiento: sin poda, resume tarde (~90% del contexto útil)",
+    )
+  }
+  if (mode === "prune") {
+    return t(
+      "Prune only: never summarizes, just trims old giant tool outputs on outgoing requests",
+      "Solo poda: nunca resume, solo recorta salidas gigantes viejas en las peticiones salientes",
+    )
+  }
+  if (mode === "manual") {
+    return t("Manual (Alt+C): only compacts when you trigger it", "Manual (Alt+C): solo compacta cuando lo lanzas tú")
+  }
+  return t(
+    "Custom: uses the exact strategy, thresholds, and toggles configured below",
+    "Personalizado: usa la estrategia, umbrales e interruptores configurados abajo",
+  )
+}
+
+/** Compact+ menu: run compaction with the chosen strategy or configure the compaction mode. */
 export async function openCompactionMenu(
   ctx: Plugin.Context,
-  rpc: TuiPlusClient,
+  rpc: ExtenderClient,
   sessionID: string,
   onConfigChanged?: (cfg: CompactionConfig) => void,
 ): Promise<void> {
@@ -23,6 +74,47 @@ export async function openCompactionMenu(
   } catch (error) {
     ctx.ui.toast.show({ title: t("Compact+", "Compactar+"), message: errorMessage(error), variant: "error" })
     return
+  }
+
+  const modelDir = sessionRoot(ctx, sessionID)
+  if (modelDir) await ctx.data.location.model.sync({ directory: modelDir }).catch(() => undefined)
+
+  const selectedModel = () => {
+    const current = ctx.ui.model.current()
+    const dir = sessionRoot(ctx, sessionID)
+    const models = dir ? (ctx.data.location.model.list({ directory: dir }) ?? []) : []
+    if (current) {
+      const found = models.find((m: any) => m.providerID === current.providerID && m.modelID === current.modelID)
+      if (found) return found
+    }
+    const session = ctx.data.session.get(sessionID) as any
+    if (session?.model) {
+      return models.find(
+        (m: any) =>
+          m.providerID === session.model.providerID &&
+          (m.modelID === session.model.id || m.modelID === session.model.modelID),
+      )
+    }
+    return undefined
+  }
+
+  const policyFor = (config: CompactionConfig): ResolvedCompactionPolicy =>
+    resolveCompactionPolicy(config, selectedModel() as any)
+
+  const profileLabel = (policy: ResolvedCompactionPolicy) =>
+    policy.profile === "custom" ? strategyLabel(policy.strategy) : compactionModeLabel(policy.profile)
+
+  const policyCap = (policy: ResolvedCompactionPolicy) => {
+    if (policy.profile === "prune") return t("prune only", "solo poda")
+    if (policy.thresholdTokens > 0) return formatTokens(policy.thresholdTokens)
+    return `${policy.thresholdPercent}%`
+  }
+
+  const policySummary = (policy: ResolvedCompactionPolicy) => {
+    const parts = [profileLabel(policy), policyCap(policy)]
+    if (policy.proactivePrune) parts.push(t("proactive prune", "poda proactiva"))
+    if (policy.usedFallback) parts.push(t("fallback", "respaldo"))
+    return `${compactionModeLabel(policy.mode)} → ${parts.join(" · ")}`
   }
 
   const runCompact = async (strategy: CompactionStrategy) => {
@@ -42,19 +134,37 @@ export async function openCompactionMenu(
 
   const configureAuto = async () => {
     while (true) {
+      const policy = policyFor(cfg)
       const choice = await ctx.ui.dialog.select<string>({
-        title: t("⚙ Configure Compact+ (Auto mode)", "⚙ Configurar Compactar+ (Modo Auto)"),
+        title: t(`⚙ Configure Compact+ · ${policySummary(policy)}`, `⚙ Configurar Compactar+ · ${policySummary(policy)}`),
         options: [
           {
+            title: t(`Mode: ${compactionModeLabel(cfg.mode)}`, `Modo: ${compactionModeLabel(cfg.mode)}`),
+            value: "mode",
+            description: modeDescription(cfg.mode),
+            category: t("MODE", "MODO"),
+          },
+          {
             title: t(
-              `Auto mode: ${cfg.auto ? "ENABLED (ON)" : "DISABLED (OFF)"}`,
-              `Modo automático: ${cfg.auto ? "ACTIVADO (ON)" : "DESACTIVADO (OFF)"}`,
+              `Auto-compact on idle: ${policy.auto ? "ON" : "OFF"}`,
+              `Auto-compactar al quedar inactiva: ${policy.auto ? "ON" : "OFF"}`,
             ),
             value: "toggle-auto",
-            description: t(
-              "Automatically compacts when crossing the token or % threshold",
-              "Compacta automáticamente al superar el umbral de tokens o %",
-            ),
+            description:
+              policy.profile === "prune"
+                ? t(
+                    "Prune-only mode never summarizes; pick another mode to enable auto-compaction",
+                    "El modo Solo poda nunca resume; elige otro modo para activar la auto-compactación",
+                  )
+                : policy.profile === "manual"
+                  ? t(
+                      "Manual mode only compacts when you trigger Compact+",
+                      "El modo Manual solo compacta cuando lo lanzas tú",
+                    )
+                  : t(
+                      "Automatically compacts when the model-aware threshold is reached",
+                      "Compacta automáticamente al alcanzar el umbral calculado para el modelo",
+                    ),
             category: t("AUTOMATIC", "AUTOMÁTICO"),
           },
           {
@@ -64,29 +174,32 @@ export async function openCompactionMenu(
             ),
             value: "strategy",
             description: t(
-              "Applies to both Auto mode and the quick button",
-              "Se aplica tanto al modo Auto como al botón rápido",
+              "Used for the quick Compact+ buttons and for the Custom and Manual modes",
+              "Se usa en los botones rápidos de Compactar+ y en los modos Personalizado y Manual",
             ),
             category: t("STRATEGY", "ESTRATEGIA"),
           },
           {
             title: t(
-              `Absolute token threshold: ${cfg.autoTokenThreshold > 0 ? formatTokens(cfg.autoTokenThreshold) : "No limit"}`,
-              `Umbral absoluto de tokens: ${cfg.autoTokenThreshold > 0 ? formatTokens(cfg.autoTokenThreshold) : "Sin límite"}`,
+              `Absolute token threshold (Manual/Custom): ${cfg.autoTokenThreshold > 0 ? formatTokens(cfg.autoTokenThreshold) : "No limit"}`,
+              `Umbral absoluto de tokens (Manual/Personalizado): ${cfg.autoTokenThreshold > 0 ? formatTokens(cfg.autoTokenThreshold) : "Sin límite"}`,
             ),
             value: "tokens",
             description: t(
-              "Recommended: 150k (avoids 2x pricing above 200k on many models)",
-              "Recomendado: 150k (evita la tarifa 2x por encima de 200k en muchos modelos)",
+              "Auto profiles compute their cap from the model; Manual/Custom use this value",
+              "Los perfiles Auto calculan el tope según el modelo; Manual/Personalizado usan este valor",
             ),
             category: t("THRESHOLDS", "UMBRALES"),
           },
           {
-            title: t(`Percentage threshold: ${cfg.autoPercentThreshold}%`, `Umbral por porcentaje: ${cfg.autoPercentThreshold}%`),
+            title: t(
+              `Percentage threshold (Custom): ${cfg.autoPercentThreshold}%`,
+              `Umbral por porcentaje (Personalizado): ${cfg.autoPercentThreshold}%`,
+            ),
             value: "percent",
             description: t(
-              "Used when the model limit is lower than the absolute threshold",
-              "Aplica cuando el límite del modelo es menor al umbral absoluto",
+              "Used by Custom mode when the model has a known context limit",
+              "Lo usa el modo Personalizado cuando el modelo tiene un límite de contexto conocido",
             ),
             category: t("THRESHOLDS", "UMBRALES"),
           },
@@ -97,8 +210,20 @@ export async function openCompactionMenu(
             ),
             value: "toggle-prune",
             description: t(
-              "Saves ~60% of tokens in the compaction call itself",
-              "Ahorra ~60% de tokens en la propia llamada de compactación",
+              "Trims giant old outputs before summarizing (Manual/Custom; Auto profiles use their own setting)",
+              "Recorta salidas viejas gigantes antes de resumir (Manual/Personalizado; los perfiles Auto usan su ajuste)",
+            ),
+            category: t("EXTRA SAVINGS", "AHORRO EXTRA"),
+          },
+          {
+            title: t(
+              `Proactive prune on outgoing requests: ${cfg.proactivePrune ? "YES" : "NO"}`,
+              `Poda proactiva en peticiones salientes: ${cfg.proactivePrune ? "SÍ" : "NO"}`,
+            ),
+            value: "toggle-proactive",
+            description: t(
+              "Trims old giant tool outputs on every request without touching saved history",
+              "Recorta salidas viejas gigantes en cada petición sin tocar el historial guardado",
             ),
             category: t("EXTRA SAVINGS", "AHORRO EXTRA"),
           },
@@ -119,10 +244,23 @@ export async function openCompactionMenu(
       if (!choice) return
 
       let patch: Partial<CompactionConfig> | undefined
-      if (choice === "toggle-auto") {
+      if (choice === "mode") {
+        const picked = await ctx.ui.dialog.select<CompactionMode>({
+          title: t("Compact+ mode", "Modo de Compactar+"),
+          current: cfg.mode,
+          options: MODES.map((mode) => ({
+            title: compactionModeLabel(mode),
+            value: mode,
+            description: modeDescription(mode),
+          })),
+        })
+        if (picked) patch = { mode: picked }
+      } else if (choice === "toggle-auto") {
         patch = { auto: !cfg.auto }
       } else if (choice === "toggle-prune") {
         patch = { pruneBeforeCompact: !cfg.pruneBeforeCompact }
+      } else if (choice === "toggle-proactive") {
+        patch = { proactivePrune: !cfg.proactivePrune }
       } else if (choice === "toggle-small") {
         patch = { useSmallModel: !cfg.useSmallModel }
       } else if (choice === "strategy") {
@@ -167,7 +305,7 @@ export async function openCompactionMenu(
         if (picked) patch = { strategy: picked }
       } else if (choice === "tokens") {
         const picked = await ctx.ui.dialog.select<number>({
-          title: t("Absolute token threshold for Auto-compact", "Umbral absoluto de tokens para Auto-compactar"),
+          title: t("Absolute token threshold (Manual/Custom)", "Umbral absoluto de tokens (Manual/Personalizado)"),
           current: cfg.autoTokenThreshold,
           options: [
             { title: t("100k tokens (very thrifty)", "100k tokens (muy ahorrador)"), value: 100_000 },
@@ -205,12 +343,14 @@ export async function openCompactionMenu(
     }
   }
 
-  const threshold = cfg.autoTokenThreshold > 0 ? formatTokens(cfg.autoTokenThreshold) : `${cfg.autoPercentThreshold}%`
+  const policy = policyFor(cfg)
+  const autoSummary = policy.auto
+    ? `ON (${profileLabel(policy)} · ${policyCap(policy)})`
+    : policy.profile === "prune"
+      ? t("PRUNE ONLY", "SOLO PODA")
+      : "OFF"
   const action = await ctx.ui.dialog.select<string>({
-    title: t(
-      `Compact+ · Auto: ${cfg.auto ? `ON (${threshold})` : "OFF"}`,
-      `Compactar+ · Auto: ${cfg.auto ? `ON (${threshold})` : "OFF"}`,
-    ),
+    title: t(`Compact+ · Auto: ${autoSummary}`, `Compactar+ · Auto: ${autoSummary}`),
     options: [
       {
         title: t("⚡ Max savings (Recommended)", "⚡ Ahorro máximo (Recomendado)"),
@@ -250,13 +390,13 @@ export async function openCompactionMenu(
       },
       {
         title: t(
-          `⚙ Configure Auto mode (${cfg.auto ? "ON" : "OFF"} · ${threshold})`,
-          `⚙ Configurar modo Auto (${cfg.auto ? "ON" : "OFF"} · ${threshold})`,
+          `⚙ Configure Compact+ (mode: ${compactionModeLabel(cfg.mode)})`,
+          `⚙ Configurar Compactar+ (modo: ${compactionModeLabel(cfg.mode)})`,
         ),
         value: "config",
         description: t(
-          "Enable/disable auto-compaction, thresholds, pre-pruning and small_model usage",
-          "Activar/desactivar auto-compactación, umbrales, pre-poda y uso de small_model",
+          `Effective policy: ${policySummary(policy)}`,
+          `Política efectiva: ${policySummary(policy)}`,
         ),
         category: t("SETTINGS", "AJUSTES"),
       },
